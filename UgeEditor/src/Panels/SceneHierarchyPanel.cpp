@@ -702,12 +702,7 @@ namespace Uge
 					ImGui::SameLine();
 					ImGui::Text("Texture");
 
-					// Tiling Factor
-					if (ImGui::DragFloat("Tiling Factor", &component.TilingFactor, 0.1f, 0.0f, 100.0f))
-					{
-
-						// component.Texture->SetTilingFactor(component.TilingFactor);
-					}
+					ImGui::DragFloat("Tiling Factor", &component.TilingFactor, 0.1f, 0.0f, 100.0f);
 				});
 
 #pragma endregion
