@@ -10,6 +10,7 @@
 
 #include "Window.h"
 #include "Uge/Core/LayerStack.h"
+#include "Uge/Core/MainThreadQueue.h"
 
 #include "Uge/Events/Event.h"
 #include "Uge/Events/ApplicationEvent.h"
@@ -135,17 +136,15 @@ namespace Uge
 		 * @brief Queues work to run on the main thread at the start of the next frame.
 		 * @param func Work to run once.
 		 *
-		 * Thread-safe.
+		 * Thread-safe, and safe to call from queued work, which then runs a frame later.
 		 */
-		void SubmitToMainThreadQueue(const std::function<void()> func);
+		void SubmitToMainThreadQueue(std::function<void()> func);
 
 	protected:
 
 	private:
 		bool OnWindowClose(WindowCloseEvent& e);
 		bool OnWindowResize(WindowResizeEvent& e);
-
-		void ExecuteMainThreadQueue();
 
 	private:
 		ApplicationSpecification m_specification;
@@ -158,8 +157,7 @@ namespace Uge
 
 		float m_lastFrameTime = 0.0f;
 
-		std::mutex m_mainThreadQueueMutex;
-		std::vector<std::function<void()>> m_mainThreadQueue;
+		MainThreadQueue m_mainThreadQueue;
 
 	private:
 		static Application* s_instance;

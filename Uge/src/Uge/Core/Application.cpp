@@ -80,7 +80,7 @@ namespace Uge
 			// Ends the previous frame's profiling and records its duration.
 			FrameProfiler::BeginFrame(timestep.GetMilliseconds());
 
-			ExecuteMainThreadQueue();
+			m_mainThreadQueue.Execute();
 
 			if (!m_minimized)
 			{
@@ -136,13 +136,9 @@ namespace Uge
 
 	}
 
-	void Application::SubmitToMainThreadQueue(const std::function<void()> func)
+	void Application::SubmitToMainThreadQueue(std::function<void()> func)
 	{
-		std::scoped_lock<std::mutex> lock(m_mainThreadQueueMutex);
-
-		m_mainThreadQueue.emplace_back(func);
-		
-		
+		m_mainThreadQueue.Submit(std::move(func));
 	}
 
 	bool Application::OnWindowClose(WindowCloseEvent& e)
@@ -171,20 +167,6 @@ namespace Uge
 		m_minimized = false;
 		Renderer::OnWindowResize(e.GetWidth(), e.GetHeight());
 		return false;
-	}
-
-	void Application::ExecuteMainThreadQueue()
-	{
-
-		std::scoped_lock<std::mutex> lock(m_mainThreadQueueMutex);
-
-		for (auto& func : m_mainThreadQueue)
-		{
-			func();
-		}
-
-		m_mainThreadQueue.clear();
-
 	}
 
 	void Application::PushLayer(Layer* layer)
