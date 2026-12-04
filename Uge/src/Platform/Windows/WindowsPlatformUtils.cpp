@@ -118,4 +118,18 @@ namespace Uge
 		return glfwGetTime();
 	}
 
+	void ExitWithError(const std::string& message)
+	{
+		UG_CORE_FATAL("{0}", message);
+
+		// Flushed before the box opens, so the file is complete while the user reads it.
+		Log::Shutdown();
+
+		const std::string text = message + "\n\nThe log is in "
+			+ std::filesystem::absolute(Log::GetLogFilePath()).string() + ".";
+		MessageBoxA(nullptr, text.c_str(), "Uge", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+
+		std::exit(EXIT_FAILURE);
+	}
+
 }

@@ -7,6 +7,7 @@
 #include "Uge/Events/MouseEvent.h"
 #include "Uge/Events/KeyEvent.h"
 #include "Platform/OpenGL/OpenGLContext.h"
+#include "Uge/Utils/PlatformUtils.h"
 
 
 namespace Uge
@@ -23,6 +24,14 @@ namespace Uge
 
 		UG_CORE_ERROR("GLFW Error ({0}): {1}", error, description);
 
+	}
+
+	/** @brief @p what, followed by GLFW's description of the last error on this thread if there is one. */
+	static std::string WithGLFWError(const std::string& what)
+	{
+		const char* description = nullptr;
+		glfwGetError(&description);
+		return description ? what + "\n\nGLFW: " + description : what;
 	}
 
 	Scope<Window> Window::Create(const WindowProps& props)
@@ -65,16 +74,26 @@ namespace Uge
 			// TODO: call glfwTerminate at shutdown.
 			{
 				UG_PROFILE_SCOPE("glfwInit - WindowsWindow::Init");
-				int success = glfwInit();
-				UG_CORE_ASSERT(success, "Could not initialize GLFW!");
+
+				// Set before glfwInit, so its errors are logged too.
 				glfwSetErrorCallback(GLFWErrorCallback);
 
-
-
+				if (!glfwInit())
+				{
+					ExitWithError(WithGLFWError("Could not start GLFW, which Uge uses for its window."));
+				}
 			}
 			s_glfwInitialized = true;
 
 		}
+
+		// The renderer uses OpenGL 4.5 functions such as direct state access. Without these
+		// hints the driver picks the version, and on an older one GLAD leaves those functions
+		// null. With them, glfwCreateWindow fails on a driver that can't give a 4.5 context.
+		// The core profile leaves out the fixed-function API, which Uge doesn't use.
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
+		glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
 #ifdef UG_DEBUG
 		// OpenGLContext::Init installs the debug callback in a debug context.
@@ -85,9 +104,15 @@ namespace Uge
 			UG_PROFILE_SCOPE("glfwCreateWindow - WindowsWindow::Init");
 			m_window = glfwCreateWindow((int)props.m_width, (int)props.m_height,
 				m_data.m_title.c_str(), nullptr, nullptr);
-
-
 		}
+
+		if (!m_window)
+		{
+			ExitWithError(WithGLFWError("Could not create a window with an OpenGL 4.5 context. "
+				"Uge needs a graphics card and driver that support OpenGL 4.5; updating the "
+				"graphics driver may help."));
+		}
+
 		m_context = CreateScope<OpenGLContext>(m_window);
 		m_context->Init();
 

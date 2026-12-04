@@ -30,6 +30,9 @@ namespace Uge
 		/**
 		 * @brief Creates the window and its context, starting GLFW on first use.
 		 * @param props Title and size.
+		 *
+		 * Asks for an OpenGL 4.5 core context. If GLFW doesn't start, or the driver can't
+		 * create that context, ends the process through Uge::ExitWithError.
 		 */
 		WindowsWindow(const WindowProps& props);
 		/** @brief Destroys the window. GLFW keeps running. */

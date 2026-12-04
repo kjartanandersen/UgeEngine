@@ -1,6 +1,8 @@
 #include <ugpch.h>
 #include "OpenGLContext.h"
 
+#include "Uge/Utils/PlatformUtils.h"
+
 #include <GLFW/glfw3.h>
 #include <glad/glad.h>
 
@@ -144,10 +146,10 @@ namespace Uge
 		UG_PROFILE_FUNCTION();
 
 		glfwMakeContextCurrent(m_windowHandle);
-		int status = gladLoadGLLoader((GLADloadproc)glfwGetProcAddress);
-#ifdef UG_ENABLE_ASSERTS
-		UG_CORE_ASSERT(status, "Failed to initialize GLAD");
-#endif
+		if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
+		{
+			ExitWithError("Could not load the OpenGL functions. Updating the graphics driver may help.");
+		}
 
 		GraphicsDeviceInfo info;
 		info.Vendor = GetGLString(GL_VENDOR);
@@ -171,17 +173,18 @@ namespace Uge
 		UG_CORE_INFO("Debug Output: {0}",    info.DebugOutputEnabled ? "enabled" : "disabled");
 		UG_CORE_INFO("");
 
-#ifdef UG_ENABLE_ASSERTS
-		int versionMajor;
-		int versionMinor;
+		// WindowsWindow asks GLFW for 4.5, and GLFW refuses an older context, so this fails
+		// only for a window created without those hints.
+		GLint versionMajor = 0;
+		GLint versionMinor = 0;
 		glGetIntegerv(GL_MAJOR_VERSION, &versionMajor);
 		glGetIntegerv(GL_MINOR_VERSION, &versionMinor);
 
-		UG_CORE_ASSERT(versionMajor > 4 || (versionMajor == 4 && versionMinor >= 5), "Uge requires at least OpenGL Version 4.5");
-
-#endif
-
-
+		if (versionMajor < 4 || (versionMajor == 4 && versionMinor < 5))
+		{
+			ExitWithError(fmt::format("Uge needs OpenGL 4.5, but the context is OpenGL {0}.{1} ({2}). "
+				"Updating the graphics driver may help.", versionMajor, versionMinor, info.Renderer));
+		}
 	}
 
 	void OpenGLContext::SwapBuffers()

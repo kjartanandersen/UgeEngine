@@ -1,6 +1,6 @@
 /**
  * @file PlatformUtils.h
- * @brief Native file dialogs, and the clock.
+ * @brief Native file dialogs, the clock, and the exit on a fatal error.
  * @ingroup group_platform
  */
 
@@ -49,5 +49,17 @@ namespace Uge
 		 */
 		static double GetTime();
 	};
+
+	/**
+	 * @brief Ends the process after an error the application can't continue from.
+	 * @param message What failed, for the user to read.
+	 * @ingroup group_platform
+	 *
+	 * Logs @p message as fatal and flushes the log, shows the message in a message box with
+	 * the log file's path, and exits with code 1 once the box is closed. `std::exit` destroys
+	 * static objects but doesn't unwind the stack, so it is meant for startup failures, such
+	 * as a driver without OpenGL 4.5, before the renderer has created anything.
+	 */
+	[[noreturn]] void ExitWithError(const std::string& message);
 
 }
