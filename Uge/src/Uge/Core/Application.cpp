@@ -11,7 +11,7 @@
 #include "Uge/Core/Input.h"
 #include "Uge/Core/KeyCodes.h"
 
-#include <GLFW/glfw3.h>
+#include "Uge/Utils/PlatformUtils.h"
 
 namespace Uge
 {
@@ -69,12 +69,17 @@ namespace Uge
 	{
 		UG_PROFILE_FUNCTION();
 
+		// The first frame is timed from here; the clock started when the window was created.
+		m_lastFrameTime = Time::GetTime();
+
 		while (m_running)
 		{
 			UG_PROFILE_SCOPE("RunLoop");
 
-			float time = (float)glfwGetTime();			// Platform::GetTime
-			Timestep timestep = time - m_lastFrameTime;
+			// Subtracted in double, so the frame time keeps its precision however long the
+			// application has run.
+			const double time = Time::GetTime();
+			Timestep timestep = (float)(time - m_lastFrameTime);
 			m_lastFrameTime = time;
 
 			// Ends the previous frame's profiling and records its duration.

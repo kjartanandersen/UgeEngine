@@ -1,6 +1,6 @@
 /**
  * @file PlatformUtils.h
- * @brief Native file dialogs.
+ * @brief Native file dialogs, and the clock.
  * @ingroup group_platform
  */
 
@@ -32,6 +32,22 @@ namespace Uge
 		 * @return The chosen path, or an empty string if cancelled.
 		 */
 		static std::string SaveFile(const char* filter);
+	};
+
+	/**
+	 * @brief The clock the frame loop measures frames with.
+	 * @ingroup group_platform
+	 */
+	class Time
+	{
+
+	public:
+		/**
+		 * @brief The time since the window system started, which is when the window is created.
+		 * @return Seconds. A double, because a float of a growing time loses precision: ten
+		 *         hours in, consecutive float values are 3.9 ms apart.
+		 */
+		static double GetTime();
 	};
 
 }

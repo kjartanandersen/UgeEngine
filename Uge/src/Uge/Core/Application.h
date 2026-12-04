@@ -155,7 +155,7 @@ namespace Uge
 		bool m_minimized = false;
 		LayerStack m_layerStack;
 
-		float m_lastFrameTime = 0.0f;
+		double m_lastFrameTime = 0.0;
 
 		MainThreadQueue m_mainThreadQueue;
 

@@ -113,4 +113,9 @@ namespace Uge
 
 	}
 
+	double Time::GetTime()
+	{
+		return glfwGetTime();
+	}
+
 }
