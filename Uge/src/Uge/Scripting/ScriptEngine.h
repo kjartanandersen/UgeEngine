@@ -324,6 +324,11 @@ namespace Uge
 		 *
 		 * Does nothing when scripting is disabled. Call UnloadProject() first if another
 		 * project's scripts are loaded.
+		 *
+		 * The script assembly is watched even if it fails to load, as long as its folder
+		 * exists. When the file is written, deleted or renamed, both assemblies are reloaded
+		 * through ReloadAssembly(), on the main thread, once the file exists and has gone half
+		 * a second without changing.
 		 */
 		static void LoadProject();
 		/**
@@ -341,16 +346,19 @@ namespace Uge
 		static bool LoadAssembly(const std::filesystem::path& filePath);
 
 		/**
-		 * @brief Loads the project's script assembly and finds its entity classes.
-		 * @param filePath The DLL.
+		 * @brief Loads the project's script assembly into the app domain LoadAssembly() created.
+		 * @param filePath The DLL. Kept for ReloadAssembly(), even if loading fails.
 		 * @return `true` on success.
 		 */
 		static bool LoadAppAssembly(const std::filesystem::path& filePath);
 
 		/**
-		 * @brief Reloads both assemblies, to pick up rebuilt scripts.
+		 * @brief Reloads both assemblies, to pick up rebuilt scripts. Call on the main thread.
 		 *
-		 * Stored field values survive; script objects don't.
+		 * During Play it only logs, and OnRuntimeStop() queues the reload: unloading the app
+		 * domain would destroy the running script objects. If either assembly fails to load,
+		 * it logs an error and leaves no entity classes; the next rebuild of the scripts tries
+		 * again. Stored field values survive; script objects don't.
 		 */
 		static void ReloadAssembly();
 
@@ -381,7 +389,10 @@ namespace Uge
 		 * @param scene The scene; not owned.
 		 */
 		static void OnRuntimeStart(Scene* scene);
-		/** @brief Destroys every script object and forgets the scene. */
+		/**
+		 * @brief Destroys every script object and forgets the scene. If ReloadAssembly() was
+		 * called during Play, queues the reload on the main thread.
+		 */
 		static void OnRuntimeStop();
 
 		/**

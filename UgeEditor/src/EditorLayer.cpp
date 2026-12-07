@@ -403,10 +403,10 @@ namespace Uge
 
 				if (ImGui::BeginMenu("Script"))
 				{
-					if (ImGui::MenuItem("Reload assembly", "Ctrl+R"))
+					// During Play, ReloadAssembly only puts the reload off until Play stops.
+					if (ImGui::MenuItem("Reload assembly", "Ctrl+R", false, m_sceneState == SceneState::Edit))
 					{
 						ScriptEngine::ReloadAssembly();
-
 					}
 
 					ImGui::EndMenu();
@@ -797,7 +797,11 @@ namespace Uge
 				{
 					if (ctrlPressed)
 					{
-						ScriptEngine::ReloadAssembly();
+						// Like the menu item, disabled during Play.
+						if (m_sceneState == SceneState::Edit)
+						{
+							ScriptEngine::ReloadAssembly();
+						}
 					}
 					else
 					{

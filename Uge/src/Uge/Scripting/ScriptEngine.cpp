@@ -10,6 +10,9 @@
 #include <glm/glm.hpp>
 #include <FileWatch.hpp>
 
+#include <atomic>
+#include <chrono>
+
 #include "ScriptGlue.h"
 #include "Uge/Core/Application.h"
 #include "Uge/Core/Timer.h"
@@ -24,6 +27,10 @@ namespace Uge
 	// UgeEditor/.
 	static constexpr const char* s_monoAssembliesPath = "mono/lib";
 	static constexpr const char* s_coreAssemblyPath = "Resources/Scripts/Uge-ScriptCore.dll";
+
+	// A rebuilt script assembly is reloaded once it has gone this long without changing, so
+	// the build writing it has finished.
+	static constexpr std::chrono::milliseconds s_reloadQuietTime{ 500 };
 
 	static std::unordered_map<std::string, ScriptFieldType> s_scriptFieldTypeMap =
 	{
@@ -156,16 +163,103 @@ namespace Uge
 		std::unordered_map<UUID, Ref<ScriptInstance>> EntityInstances; ///< Script objects, by entity UUID.
 		std::unordered_map<UUID, ScriptFieldMap> EntityScriptFields; ///< Stored field values; kept across reloads.
 
-		Scope<filewatch::FileWatch<std::string>> AppAssemblyFileWatcher = nullptr; ///< Reloads the script assembly when it is rebuilt.
-		bool AppAssemblyReloadPending = false; ///< Set by the watcher; the reload runs on the main thread.
+		Scope<filewatch::FileWatch<std::string>> AppAssemblyFileWatcher = nullptr; ///< Reports changes to the script assembly, on its own threads.
 
-		Timer ReloadTimer; ///< Times the reload.
-
+		/// Set on the watcher's thread when the script assembly changes, which queues a reload
+		/// on the main thread; cleared when the reload starts.
+		std::atomic<bool> AppAssemblyReloadPending{ false };
+		/// When the watcher last saw the script assembly change, in `steady_clock` ticks.
+		std::atomic<std::chrono::steady_clock::rep> AppAssemblyLastChange{ 0 };
+		/// A reload was asked for during Play; OnRuntimeStop() queues it.
+		bool ReloadAfterRuntimeStop = false;
 
 		Scene* SceneContext = nullptr; ///< Scene running scripts; null outside play mode.
 	};
 
 	static ScriptEngineData* s_data = nullptr;
+
+	/** @brief Now, in the ticks `ScriptEngineData::AppAssemblyLastChange` holds. */
+	static std::chrono::steady_clock::rep SteadyClockTicks()
+	{
+		return std::chrono::steady_clock::now().time_since_epoch().count();
+	}
+
+	/**
+	 * @brief Reloads the script assembly once it has gone `s_reloadQuietTime` without
+	 * changing; until then, queues itself again for the next frame. Runs on the main thread.
+	 */
+	static void ReloadAppAssemblyWhenUnchanged()
+	{
+		// UnloadProject, or a reload from the menu, has already dealt with the change.
+		if (!s_data || !s_data->AppAssemblyReloadPending)
+		{
+			return;
+		}
+
+		const std::chrono::steady_clock::duration sinceChange(SteadyClockTicks() - s_data->AppAssemblyLastChange);
+		if (sinceChange < s_reloadQuietTime)
+		{
+			Application::Get().SubmitToMainThreadQueue(ReloadAppAssemblyWhenUnchanged);
+			return;
+		}
+
+		// Cleared before the file is looked at, so a change from here on queues a new check.
+		s_data->AppAssemblyReloadPending = false;
+
+		// A rebuild deletes the file before it compiles; writing it again queues a new check.
+		std::error_code error;
+		if (!std::filesystem::exists(s_data->AppAssemblyFilePath, error))
+		{
+			return;
+		}
+
+		ScriptEngine::ReloadAssembly();
+	}
+
+	/**
+	 * @brief Called on the watcher's thread when the script assembly is written, deleted or
+	 * renamed. Records the time, and queues ReloadAppAssemblyWhenUnchanged() on the main
+	 * thread unless it is queued already.
+	 */
+	static void OnAppAssemblyChanged()
+	{
+		// Stored before the flag, so the queued check sees this change's time.
+		s_data->AppAssemblyLastChange = SteadyClockTicks();
+		if (!s_data->AppAssemblyReloadPending.exchange(true))
+		{
+			Application::Get().SubmitToMainThreadQueue(ReloadAppAssemblyWhenUnchanged);
+		}
+	}
+
+	/**
+	 * @brief Starts watching the script assembly for rebuilds. Logs a warning if its folder
+	 * doesn't exist.
+	 *
+	 * The folder is watched, so the watch lasts while a rebuild deletes the file and writes
+	 * it again.
+	 */
+	static void WatchAppAssembly()
+	{
+		const std::string directory = s_data->AppAssemblyFilePath.parent_path().string();
+		const std::string fileName = s_data->AppAssemblyFilePath.filename().string();
+		try
+		{
+			s_data->AppAssemblyFileWatcher = CreateScope<filewatch::FileWatch<std::string>>(directory,
+				[fileName](const std::string& changedPath, const filewatch::Event)
+				{
+					// Relative to the watched folder.
+					if (changedPath == fileName)
+					{
+						OnAppAssemblyChanged();
+					}
+				});
+		}
+		catch (const std::system_error& e)
+		{
+			UG_CORE_WARN("Can't watch {0} for rebuilds of {1} ({2}); after building the scripts, reload them by hand (Ctrl+R in the editor).",
+				directory, fileName, e.what());
+		}
+	}
 
 	ScriptClass::ScriptClass(const std::string& classNamespace, const std::string& className, bool isCore)
 		: m_classNamspace(classNamespace), m_className(className)
@@ -230,7 +324,12 @@ namespace Uge
 
 		const std::filesystem::path scriptModulePath =
 			Project::GetAssetDirectory() / Project::GetActive()->GetConfig().ScriptModulePath;
-		if (!LoadAppAssembly(scriptModulePath))
+		const bool appLoaded = LoadAppAssembly(scriptModulePath);
+
+		// Watched even if it didn't load, so that rebuilding the scripts loads them.
+		WatchAppAssembly();
+
+		if (!appLoaded)
 		{
 			UG_CORE_ERROR("ScriptEngine Could not load app assembly!");
 			return;
@@ -248,9 +347,11 @@ namespace Uge
 			return;
 		}
 
-		// Destroying the watcher joins its threads, so no new reload gets queued.
+		// Destroying the watcher joins its threads, so no new reload gets queued. A reload
+		// already in the main-thread queue sees the cleared flag and does nothing.
 		s_data->AppAssemblyFileWatcher.reset();
 		s_data->AppAssemblyReloadPending = false;
+		s_data->ReloadAfterRuntimeStop = false;
 
 		// GC handles belong to the app domain, so the instances go before it does.
 		s_data->EntityInstances.clear();
@@ -343,28 +444,6 @@ namespace Uge
 
 	}
 
-	static void OnAppAssemblyFileSystemEvent(const std::string& path, const filewatch::Event change_type)
-	{
-		if (!s_data->AppAssemblyReloadPending && change_type == filewatch::Event::modified)
-		{
-			s_data->AppAssemblyReloadPending = true;
-		
-			s_data->ReloadTimer = Timer();
-
-			Application::Get().SubmitToMainThreadQueue([]() 
-				{ 
-					
-
-					s_data->AppAssemblyFileWatcher.reset();
-					ScriptEngine::ReloadAssembly(); 
-
-				}
-			);
-
-		}
-
-	}
-
 	bool ScriptEngine::LoadAppAssembly(const std::filesystem::path& filePath)
 	{
 
@@ -379,13 +458,7 @@ namespace Uge
 		s_data->AppAssemblyImage = mono_assembly_get_image(s_data->AppAssembly);
 
 		// Utils::PrintAssemblyTypes(s_data->CoreAssembly);
-		
 
-		s_data->AppAssemblyFileWatcher = CreateScope<filewatch::FileWatch<std::string>>( 
-			filePath.string(), OnAppAssemblyFileSystemEvent
-		);
-		s_data->AppAssemblyReloadPending = false;
-		
 		UG_CORE_INFO("Loaded App Assembly At: {0}", filePath.string());
 		return true;
 		
@@ -399,31 +472,59 @@ namespace Uge
 			return;
 		}
 
-		// GC handles belong to the domain being unloaded, so they are freed first. Scripts
-		// running in Play stop until the next Play.
-		if (!s_data->EntityInstances.empty())
+		// Unloading the domain now would take the running scripts' objects with it.
+		if (s_data->SceneContext)
 		{
-			UG_CORE_WARN("Script assembly reloaded during Play; scripts stop until the next Play.");
-			s_data->EntityInstances.clear();
+			if (!s_data->ReloadAfterRuntimeStop)
+			{
+				UG_CORE_INFO("The script assembly will be reloaded when Play stops.");
+				s_data->ReloadAfterRuntimeStop = true;
+			}
+			return;
 		}
 
-		UG_CORE_INFO("Reloading Took {0}ms", s_data->ReloadTimer.ElapsedMillis());
+		Timer timer;
+
+		// The watcher also reports last-access changes, so it is stopped while the assemblies
+		// are read, and started again after. Stopping it joins its threads, so the flag can't
+		// be set again between these two lines.
+		s_data->AppAssemblyFileWatcher.reset();
+		s_data->AppAssemblyReloadPending = false;
+		s_data->ReloadAfterRuntimeStop = false;
+
+		// GC handles belong to the domain being unloaded, so the instances go first. Outside
+		// Play there are none.
+		s_data->EntityInstances.clear();
+		s_data->EntityClasses.clear();
+		s_data->EntityMonoClass = ScriptClass();
 
 		mono_domain_set(mono_get_root_domain(), false);
-
-		// mono_domain_free(s_data->AppDomain, false);
 		mono_domain_unload(s_data->AppDomain);
+		s_data->AppDomain = nullptr;
+		s_data->CoreAssembly = nullptr;
+		s_data->CoreAssemblyImage = nullptr;
+		s_data->AppAssembly = nullptr;
+		s_data->AppAssemblyImage = nullptr;
 
-		LoadAssembly(s_data->CoreAssemblyFilePath);
-		LoadAppAssembly(s_data->AppAssemblyFilePath);
+		// LoadAssembly creates the new app domain, which needs the core assembly as well.
+		const bool loaded = LoadAssembly(s_data->CoreAssemblyFilePath)
+			&& LoadAppAssembly(s_data->AppAssemblyFilePath);
 
-		LoadAssemblyClasses();
+		if (loaded)
+		{
+			LoadAssemblyClasses();
+			s_data->EntityMonoClass = ScriptClass("Uge", "Entity", true);
+			ScriptGlue::RegisterComponents();
 
-		s_data->EntityMonoClass = ScriptClass("Uge", "Entity", true);
+			UG_CORE_INFO("Reloaded the script assemblies in {0:.1f} ms", timer.ElapsedMillis());
+		}
+		else
+		{
+			UG_CORE_ERROR("Could not reload the script assemblies ({0} and {1}). Scripts won't run until a reload succeeds; rebuilding them tries again.",
+				s_data->CoreAssemblyFilePath.string(), s_data->AppAssemblyFilePath.string());
+		}
 
-		ScriptGlue::RegisterComponents();
-
-
+		WatchAppAssembly();
 	}
 
 	Ref<ScriptClass> ScriptEngine::GetEntityClass(const std::string& name)
@@ -640,6 +741,14 @@ namespace Uge
 
 		s_data->EntityInstances.clear();
 
+		// Queued, so it runs after the scene has finished stopping. It still waits for the
+		// assembly to stop changing, in case a build is writing it right now.
+		if (s_data->ReloadAfterRuntimeStop)
+		{
+			s_data->ReloadAfterRuntimeStop = false;
+			s_data->AppAssemblyReloadPending = true;
+			Application::Get().SubmitToMainThreadQueue(ReloadAppAssemblyWhenUnchanged);
+		}
 	}
 
 	void ScriptEngine::OnRuntimeStart(Scene* scene)
