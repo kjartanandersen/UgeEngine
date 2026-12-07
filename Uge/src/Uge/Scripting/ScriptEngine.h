@@ -9,8 +9,10 @@
 #include "Uge/Scene/Scene.h"
 #include "Uge/Scene/Entity.h"
 
+#include <cstring>
 #include <filesystem>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 
 extern "C"
@@ -85,49 +87,77 @@ namespace Uge
 	 * @ingroup group_scripting
 	 *
 	 * The value survives without a managed object: before play starts and across an
-	 * assembly reload. Values of up to 16 bytes fit.
+	 * assembly reload.
+	 *
+	 * A `String` field's value is read and written with GetString() and SetString(). Every
+	 * other type is held in a 16-byte buffer, read with GetValue() and written with
+	 * SetValue() as this C++ type:
+	 *
+	 * | Field type | C++ type |
+	 * | --- | --- |
+	 * | `Float`, `Double` | `float`, `double` |
+	 * | `Bool` | `bool` |
+	 * | `Char` | `uint16_t`, a UTF-16 code unit like C#'s `char` |
+	 * | `Byte`, `Short`, `Int`, `Long` | `int8_t`, `int16_t`, `int32_t`, `int64_t` |
+	 * | `UByte`, `UShort`, `UInt`, `ULong` | `uint8_t`, `uint16_t`, `uint32_t`, `uint64_t` |
+	 * | `Vector2`, `Vector3`, `Vector4` | `glm::vec2`, `glm::vec3`, `glm::vec4` |
+	 * | `Entity` | Uge::UUID, 0 for none |
 	 */
 	struct ScriptFieldInstance
 	{
 		ScriptField Field; ///< The field.
 
-		/** @brief Creates the instance with a zeroed value. */
+		/** @brief Creates the instance with a zeroed value and an empty string. */
 		ScriptFieldInstance()
 		{
 			memset(m_dataBuffer, 0, sizeof(m_dataBuffer));
 		}
 
 		/**
-		 * @brief The stored value.
-		 * @tparam T Type to read as, at most 16 bytes. Not checked against the field type.
+		 * @brief The stored value of a field that isn't a `String`.
+		 * @tparam T The C++ type of the field's type. Not checked against it.
 		 * @return The value.
 		 */
 		template<typename T>
 		T GetValue() const
 		{
-			static_assert(sizeof(T) <= 16, "Type too large!");
+			static_assert(sizeof(T) <= sizeof(m_dataBuffer), "Type too large!");
+			static_assert(std::is_trivially_copyable_v<T>, "Only plain values fit in the buffer");
 			T value;
 			memcpy(&value, m_dataBuffer, sizeof(T));
 			return value;
 		}
 
 		/**
-		 * @brief Stores a value.
-		 * @tparam T Its type, at most 16 bytes.
+		 * @brief Stores the value of a field that isn't a `String`.
+		 * @tparam T The C++ type of the field's type.
 		 * @param value The value.
 		 */
 		template<typename T>
 		void SetValue(T value)
 		{
-			static_assert(sizeof(T) <= 16, "Type too large!");
+			static_assert(sizeof(T) <= sizeof(m_dataBuffer), "Type too large!");
+			static_assert(std::is_trivially_copyable_v<T>, "Only plain values fit in the buffer");
+			memset(m_dataBuffer, 0, sizeof(m_dataBuffer));
 			memcpy(m_dataBuffer, &value, sizeof(T));
-			
 		}
+
+		/**
+		 * @brief The stored value of a `String` field.
+		 * @return UTF-8 text; empty for a null string.
+		 */
+		const std::string& GetString() const { return m_string; }
+
+		/**
+		 * @brief Stores the value of a `String` field.
+		 * @param value UTF-8 text.
+		 */
+		void SetString(std::string value) { m_string = std::move(value); }
 
 	private:
 		char m_dataBuffer[16];
+		std::string m_string;
 
-		friend class ScriptEngine;
 		friend class ScriptInstance;
 
 	};
@@ -270,51 +300,32 @@ namespace Uge
 
 		/**
 		 * @brief Reads a field of the object.
-		 * @tparam T Field type, at most 8 bytes.
 		 * @param name Field name.
-		 * @return The value, or `T()` if there is no such field.
+		 * @param value Receives the field and its value. A null string reads as an empty one,
+		 * and a null `Entity` as UUID 0.
+		 * @return `false` if the class has no such field, or its type is `None`.
 		 */
-		template<typename T>
-		T GetFieldValue(const std::string& name)
-		{
-			static_assert(sizeof(T) <= 8, "Type too large!");
-
-			bool success = GetFieldValueInternal(name, s_fieldValueBuffer);
-			if (!success)
-			{
-				return T();
-			}
-
-			return *(T*)s_fieldValueBuffer;
-		}
+		bool GetFieldValue(const std::string& name, ScriptFieldInstance& value);
 
 		/**
 		 * @brief Writes a field of the object.
-		 * @tparam T Field type, at most 8 bytes.
 		 * @param name Field name.
-		 * @param value The value.
+		 * @param value The value. Its `Field.Type` must be the field's type.
+		 * @return `false`, writing nothing, if the class has no such field, its type is
+		 * `None`, or the value has another type.
+		 *
+		 * A `String` gets a new managed string. An `Entity` gets a new `Uge.Entity` object
+		 * with the UUID, or null for 0.
 		 */
-		template<typename T>
-		void SetFieldValue(const std::string& name, T value)
-		{
-			static_assert(sizeof(T) <= 8, "Type too large!");
-
-			SetFieldValueInternal(name, &value);
-			
-		}
+		bool SetFieldValue(const std::string& name, const ScriptFieldInstance& value);
 
 		/**
 		 * @brief The managed object.
 		 * @return The object. Don't keep the pointer: the collector can move the object.
 		 */
 		MonoObject* GetManagedMonoObject();
-	
+
 	private:
-
-		
-		bool GetFieldValueInternal(const std::string& name, void* buf);
-		bool SetFieldValueInternal(const std::string& name, const void* val);
-
 		void LogException(const std::string& source, const std::string& text) const;
 		void LogRepeatedUpdateExceptions();
 
@@ -338,10 +349,7 @@ namespace Uge
 		std::string m_lastUpdateException;
 		uint32_t m_repeatedUpdateExceptions = 0;
 
-		inline static char s_fieldValueBuffer[8];
-
 		friend class ScriptEngine;
-		friend struct ScriptFieldInstance;
 
 	};
 
@@ -431,6 +439,13 @@ namespace Uge
 		 * Values are kept even while their class isn't loaded.
 		 */
 		static ScriptFieldMap* GetScriptFieldMap(UUID entityID);
+
+		/**
+		 * @brief Forgets an entity's stored field values. Does nothing before Init() and after
+		 * Shutdown().
+		 * @param entityID The entity.
+		 */
+		static void RemoveScriptFieldMap(UUID entityID);
 
 		/**
 		 * @brief Starts scripting for a scene entering play mode.

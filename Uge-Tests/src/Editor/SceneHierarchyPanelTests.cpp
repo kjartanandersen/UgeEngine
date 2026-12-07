@@ -16,8 +16,11 @@
 #include "Uge/Scene/Components.h"
 #include "Uge/Scene/Entity.h"
 #include "Uge/Scene/Scene.h"
+#include "Uge/Scripting/ScriptEngine.h"
 
 #include <gtest/gtest.h>
+
+#include <vector>
 
 using Uge::Entity;
 using Uge::Project;
@@ -213,4 +216,60 @@ TEST_F(SceneHierarchyPanelTest, RendersAfterTheSelectedEntityIsDestroyed)
 
 	// The selection is now a destroyed entity, which the panel must not read.
 	DrawFrames(2, [this]() { m_panel.OnImGuiRender(); });
+}
+
+TEST_F(SceneHierarchyPanelTest, DrawsAScriptFieldOfEveryType)
+{
+	using Uge::ScriptFieldType;
+
+	Entity target = m_scene->CreateEntity("Target");
+
+	std::vector<Uge::ScriptFieldInstance> fields;
+	auto add = [&fields](const char* name, ScriptFieldType type)
+	{
+		Uge::ScriptFieldInstance& field = fields.emplace_back();
+		field.Field.Name = name;
+		field.Field.Type = type;
+		return &field;
+	};
+
+	add("Float", ScriptFieldType::Float)->SetValue(2.5f);
+	add("Double", ScriptFieldType::Double)->SetValue(0.5);
+	add("Bool", ScriptFieldType::Bool)->SetValue(true);
+	add("Byte", ScriptFieldType::Byte)->SetValue((int8_t)-128);
+	add("UByte", ScriptFieldType::UByte)->SetValue((uint8_t)255);
+	add("Short", ScriptFieldType::Short)->SetValue((int16_t)-3);
+	add("UShort", ScriptFieldType::UShort)->SetValue((uint16_t)3);
+	add("Int", ScriptFieldType::Int)->SetValue(-7);
+	add("UInt", ScriptFieldType::UInt)->SetValue(7u);
+	add("Long", ScriptFieldType::Long)->SetValue((int64_t)-9);
+	add("ULong", ScriptFieldType::ULong)->SetValue((uint64_t)9);
+	add("Vector2", ScriptFieldType::Vector2)->SetValue(glm::vec2(1.0f));
+	add("Vector3", ScriptFieldType::Vector3)->SetValue(glm::vec3(1.0f));
+	add("Vector4", ScriptFieldType::Vector4)->SetValue(glm::vec4(1.0f));
+	add("Char", ScriptFieldType::Char)->SetValue((uint16_t)0x20AC);
+	add("NoChar", ScriptFieldType::Char);
+	add("String", ScriptFieldType::String)->SetString("100% of %s");
+	add("NoEntity", ScriptFieldType::Entity);
+	add("Entity", ScriptFieldType::Entity)->SetValue(target.GetUUID());
+	add("MissingEntity", ScriptFieldType::Entity)->SetValue(Uge::UUID(12345));
+	add("Unsupported", ScriptFieldType::None);
+
+	// A field name is user text, so it can hold a printf directive.
+	add("%n", ScriptFieldType::Int);
+
+	DrawFrames(2, [&]()
+	{
+		ImGui::Begin("Fields");
+		for (Uge::ScriptFieldInstance& field : fields)
+		{
+			EXPECT_FALSE(Uge::DrawScriptField(field.Field.Name, field, *m_scene)) << field.Field.Name;
+		}
+		ImGui::End();
+	});
+
+	// Drawing doesn't change a value.
+	EXPECT_EQ(fields[14].GetValue<uint16_t>(), 0x20AC);
+	EXPECT_EQ(fields[16].GetString(), "100% of %s");
+	EXPECT_EQ((uint64_t)fields[18].GetValue<Uge::UUID>(), (uint64_t)target.GetUUID());
 }

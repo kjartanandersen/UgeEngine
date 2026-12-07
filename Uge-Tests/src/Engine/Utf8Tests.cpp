@@ -1,6 +1,6 @@
 /**
  * @file Utf8Tests.cpp
- * @brief Tests for Uge::Utf8::DecodeNext.
+ * @brief Tests for Uge::Utf8::DecodeNext and Uge::Utf8::Encode.
  */
 
 #include <ugpch.h>
@@ -86,4 +86,39 @@ TEST(Utf8Test, ReplacesOverlongEncodingsSurrogatesAndValuesAboveTheLast)
 
 	// 0x110000, one past U+10FFFF.
 	EXPECT_EQ(DecodeAll("\xF4\x90\x80\x80"), (std::vector<uint32_t>{ k_replacement }));
+}
+
+TEST(Utf8Test, EncodesEachSequenceLength)
+{
+	EXPECT_EQ(Uge::Utf8::Encode('A'), "A");
+	EXPECT_EQ(Uge::Utf8::Encode(0), std::string("\0", 1));
+	EXPECT_EQ(Uge::Utf8::Encode(0x7F), "\x7F");
+	EXPECT_EQ(Uge::Utf8::Encode(0x80), "\xC2\x80");
+	EXPECT_EQ(Uge::Utf8::Encode(0xE9), "\xC3\xA9");
+	EXPECT_EQ(Uge::Utf8::Encode(0x7FF), "\xDF\xBF");
+	EXPECT_EQ(Uge::Utf8::Encode(0x800), "\xE0\xA0\x80");
+	EXPECT_EQ(Uge::Utf8::Encode(0x20AC), "\xE2\x82\xAC");
+	EXPECT_EQ(Uge::Utf8::Encode(0xFFFF), "\xEF\xBF\xBF");
+	EXPECT_EQ(Uge::Utf8::Encode(0x10000), "\xF0\x90\x80\x80");
+	EXPECT_EQ(Uge::Utf8::Encode(0x1F600), "\xF0\x9F\x98\x80");
+	EXPECT_EQ(Uge::Utf8::Encode(0x10FFFF), "\xF4\x8F\xBF\xBF");
+}
+
+TEST(Utf8Test, EncodesSurrogatesAndValuesAboveTheLastAsTheReplacement)
+{
+	const std::string replacement = "\xEF\xBF\xBD";
+	EXPECT_EQ(Uge::Utf8::Encode(0xD800), replacement);
+	EXPECT_EQ(Uge::Utf8::Encode(0xDFFF), replacement);
+	EXPECT_EQ(Uge::Utf8::Encode(0x110000), replacement);
+}
+
+TEST(Utf8Test, DecodingAnEncodedCodePointGivesItBack)
+{
+	for (uint32_t codepoint : { 0x0u, 0x41u, 0x7FFu, 0xD7FFu, 0xE000u, 0xFFFDu, 0x10000u, 0x10FFFFu })
+	{
+		const std::string text = Uge::Utf8::Encode(codepoint);
+		size_t offset = 0;
+		EXPECT_EQ(Uge::Utf8::DecodeNext(text, offset), codepoint);
+		EXPECT_EQ(offset, text.size());
+	}
 }

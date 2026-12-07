@@ -10,6 +10,8 @@
 
 namespace Uge
 {
+	struct ScriptFieldInstance;
+
 	/**
 	 * @brief The entity tree and the properties of the selected entity's components.
 	 * @ingroup group_editor
@@ -79,6 +81,18 @@ namespace Uge
 
 	};
 
-
+	/**
+	 * @brief Draws the widget for one script field's value, as the Script component's
+	 * properties do.
+	 * @param name The field's name, shown as the label.
+	 * @param value The value, edited in place. Its `Field.Type` picks the widget: a drag box
+	 * for a number or vector, a checkbox for a `Bool`, a text box for a `Char` or `String`,
+	 * and for an `Entity` a slot that takes an entity dragged from the hierarchy. `None`
+	 * draws nothing.
+	 * @param scene The scene an `Entity` field refers into, for the entity's name.
+	 * @return `true` if the user changed the value this frame.
+	 * @ingroup group_editor
+	 */
+	bool DrawScriptField(const std::string& name, ScriptFieldInstance& value, Scene& scene);
 
 }

@@ -627,6 +627,16 @@ namespace Uge
 		return &s_data->EntityScriptFields[entityID];
 	}
 
+	void ScriptEngine::RemoveScriptFieldMap(UUID entityID)
+	{
+		if (!s_data)
+		{
+			return;
+		}
+
+		s_data->EntityScriptFields.erase(entityID);
+	}
+
 	bool ScriptEngine::EntityClassExists(const std::string& fullClassName)
 	{
 
@@ -854,38 +864,116 @@ namespace Uge
 		m_repeatedUpdateExceptions = 0;
 	}
 
-	bool ScriptInstance::GetFieldValueInternal(const std::string& name, void* buf)
+	// The ID field of Uge.Entity, which holds the entity's UUID.
+	static MonoClassField* GetEntityIDField()
 	{
-		const auto& fields = m_scriptClass->GetFields();
-		auto it = fields.find(name);
-
-		if (it == fields.end())
-		{
-			return false;
-		}
-
-		
-		const ScriptField& field = it->second;
-		mono_field_get_value(GetManagedMonoObject(), field.ClassField, buf);
-
-		return true;
+		MonoClass* entityClass = mono_class_from_name(s_data->CoreAssemblyImage, "Uge", "Entity");
+		return entityClass ? mono_class_get_field_from_name(entityClass, "ID") : nullptr;
 	}
 
-	bool ScriptInstance::SetFieldValueInternal(const std::string& name, const void* val)
+	bool ScriptInstance::GetFieldValue(const std::string& name, ScriptFieldInstance& value)
 	{
 		const auto& fields = m_scriptClass->GetFields();
 		auto it = fields.find(name);
-
-		if (it == fields.end())
+		if (it == fields.end() || it->second.Type == ScriptFieldType::None)
 		{
 			return false;
 		}
 
+		const ScriptField& field = it->second;
+		value = ScriptFieldInstance();
+		value.Field = field;
+
+		MonoObject* object = GetManagedMonoObject();
+		switch (field.Type)
+		{
+			case ScriptFieldType::String:
+			{
+				// For a reference type, mono_field_get_value stores the reference.
+				MonoString* string = nullptr;
+				mono_field_get_value(object, field.ClassField, &string);
+				if (string)
+				{
+					// Null for a string with no UTF-8 form, such as one with an unpaired surrogate.
+					char* text = mono_string_to_utf8(string);
+					value.SetString(text ? text : "");
+					mono_free(text);
+				}
+				return true;
+			}
+			case ScriptFieldType::Entity:
+			{
+				MonoObject* entity = nullptr;
+				mono_field_get_value(object, field.ClassField, &entity);
+				MonoClassField* idField = GetEntityIDField();
+				UUID entityID = 0;
+				if (entity && idField)
+				{
+					mono_field_get_value(entity, idField, &entityID);
+				}
+				value.SetValue(entityID);
+				return true;
+			}
+			default:
+			{
+				// Every other type is a value type of at most 16 bytes, copied as it is.
+				mono_field_get_value(object, field.ClassField, value.m_dataBuffer);
+				return true;
+			}
+		}
+	}
+
+	bool ScriptInstance::SetFieldValue(const std::string& name, const ScriptFieldInstance& value)
+	{
+		const auto& fields = m_scriptClass->GetFields();
+		auto it = fields.find(name);
+		if (it == fields.end() || it->second.Type == ScriptFieldType::None || it->second.Type != value.Field.Type)
+		{
+			return false;
+		}
 
 		const ScriptField& field = it->second;
-		mono_field_set_value(GetManagedMonoObject(), field.ClassField, (void*)val);
-
-		return true;
+		MonoObject* object = GetManagedMonoObject();
+		switch (field.Type)
+		{
+			case ScriptFieldType::String:
+			{
+				// For a reference type, mono_field_set_value takes the reference itself.
+				MonoString* string = mono_string_new(s_data->AppDomain, value.GetString().c_str());
+				mono_field_set_value(object, field.ClassField, string);
+				return true;
+			}
+			case ScriptFieldType::Entity:
+			{
+				const UUID entityID = value.GetValue<UUID>();
+				MonoObject* entity = nullptr;
+				if ((uint64_t)entityID != 0)
+				{
+					// A plain Uge.Entity, built the way ScriptInstance builds script objects.
+					MonoMethod* constructor = s_data->EntityMonoClass.GetMethod(".ctor", 1);
+					entity = constructor ? s_data->EntityMonoClass.Instantiate() : nullptr;
+					if (entity)
+					{
+						UUID id = entityID;
+						void* param = &id;
+						MonoObject* exception = nullptr;
+						s_data->EntityMonoClass.InvokeMethod(entity, constructor, &param, &exception);
+						if (exception)
+						{
+							LogException("The Uge.Entity constructor", ManagedExceptionText(exception));
+							entity = nullptr;
+						}
+					}
+				}
+				mono_field_set_value(object, field.ClassField, entity);
+				return true;
+			}
+			default:
+			{
+				mono_field_set_value(object, field.ClassField, (void*)value.m_dataBuffer);
+				return true;
+			}
+		}
 	}
 
 	void ScriptEngine::OnRuntimeStop()
@@ -943,7 +1031,7 @@ namespace Uge
 						continue;
 					}
 
-					instance->SetFieldValueInternal(name, fieldInstance.m_dataBuffer);
+					instance->SetFieldValue(name, fieldInstance);
 				}
 
 

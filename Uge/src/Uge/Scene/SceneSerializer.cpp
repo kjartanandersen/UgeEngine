@@ -1,6 +1,7 @@
 #include <ugpch.h>
 #include "SceneSerializer.h"
 
+#include "Uge/Core/Utf8.h"
 #include "Uge/Scene/Entity.h"
 #include "Uge/Scene/Components.h"
 #include "Uge/Scripting/ScriptEngine.h"
@@ -124,10 +125,10 @@ namespace Uge
 		break;                                         \
 	}
 
-	// Whether a script field's value can be saved. None and String can't yet.
+	// Whether a script field's value can be saved: every type except None.
 	static bool IsSerializableFieldType(ScriptFieldType type)
 	{
-		return type != ScriptFieldType::None && type != ScriptFieldType::String;
+		return type != ScriptFieldType::None;
 	}
 
 	YAML::Emitter& operator<<(YAML::Emitter& out, const glm::vec2& v)
@@ -271,7 +272,7 @@ namespace Uge
 
 					const ScriptFieldType type = scriptField.Field.Type;
 
-					// The switch below has no case for these types.
+					// The switch below has no case for None.
 					if (!IsSerializableFieldType(type))
 					{
 						continue;
@@ -287,12 +288,9 @@ namespace Uge
 						WRITE_SCRIPT_FIELD(Float,	float);
 						WRITE_SCRIPT_FIELD(Double,	double);
 						WRITE_SCRIPT_FIELD(Bool,	bool);
-						WRITE_SCRIPT_FIELD(Char,	char);
-						WRITE_SCRIPT_FIELD(Byte,	int8_t);
 						WRITE_SCRIPT_FIELD(Short,	int16_t);
 						WRITE_SCRIPT_FIELD(Int,		int32_t);
 						WRITE_SCRIPT_FIELD(Long,	int64_t);
-						WRITE_SCRIPT_FIELD(UByte,	uint8_t);
 						WRITE_SCRIPT_FIELD(UShort,	uint16_t);
 						WRITE_SCRIPT_FIELD(UInt,	uint32_t);
 						WRITE_SCRIPT_FIELD(ULong,	uint64_t);
@@ -300,6 +298,23 @@ namespace Uge
 						WRITE_SCRIPT_FIELD(Vector3, glm::vec3);
 						WRITE_SCRIPT_FIELD(Vector4, glm::vec4);
 						WRITE_SCRIPT_FIELD(Entity,	UUID);
+						// yaml-cpp writes an 8-bit integer as a character, and reads it back as a number.
+						case ScriptFieldType::Byte:
+							out << (int)scriptField.GetValue<int8_t>();
+							break;
+						case ScriptFieldType::UByte:
+							out << (int)scriptField.GetValue<uint8_t>();
+							break;
+						case ScriptFieldType::Char:
+						{
+							// The character the UTF-16 code unit stands for, and 0 as an empty string.
+							const uint16_t character = scriptField.GetValue<uint16_t>();
+							out << (character != 0 ? Utf8::Encode(character) : std::string());
+							break;
+						}
+						case ScriptFieldType::String:
+							out << scriptField.GetString();
+							break;
 					}
 					out << YAML::EndMap; // ScriptField
 				}
@@ -715,7 +730,7 @@ namespace Uge
 								std::string typeString = scriptField["Type"].as<std::string>();
 								ScriptFieldType type = Utils::ScriptFieldTypeFromString(typeString);
 
-								// A type that can't be saved, such as a string, is skipped.
+								// A type the engine doesn't know reads as None, which is skipped.
 								if (!IsSerializableFieldType(type))
 								{
 									continue;
@@ -754,7 +769,6 @@ namespace Uge
 									READ_SCRIPT_FIELD(Float, float);
 									READ_SCRIPT_FIELD(Double, double);
 									READ_SCRIPT_FIELD(Bool, bool);
-									READ_SCRIPT_FIELD(Char, char);
 									READ_SCRIPT_FIELD(Byte, int8_t);
 									READ_SCRIPT_FIELD(Short, int16_t);
 									READ_SCRIPT_FIELD(Int, int32_t);
@@ -767,6 +781,28 @@ namespace Uge
 									READ_SCRIPT_FIELD(Vector3, glm::vec3);
 									READ_SCRIPT_FIELD(Vector4, glm::vec4);
 									READ_SCRIPT_FIELD(Entity, UUID);
+									case ScriptFieldType::Char:
+									{
+										// The text's first character, or 0 for empty text.
+										const std::string text = scriptField["Data"].as<std::string>();
+										uint32_t character = 0;
+										if (!text.empty())
+										{
+											size_t offset = 0;
+											character = Utf8::DecodeNext(text, offset);
+										}
+										if (character > 0xFFFF)
+										{
+											UG_CORE_WARN("{0} on '{1}' was saved as U+{2:X}, which doesn't fit in a C# char, so it reads as U+FFFD",
+												name, deserializedEntity.GetName(), character);
+											character = Utf8::ReplacementCharacter;
+										}
+										fieldInstance.SetValue((uint16_t)character);
+										break;
+									}
+									case ScriptFieldType::String:
+										fieldInstance.SetString(scriptField["Data"].as<std::string>());
+										break;
 								}
 							}
 						}

@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <limits>
 
 namespace
 {
@@ -58,4 +59,42 @@ TEST_F(ScriptEngineTest, AnEntityWithoutAScriptObjectHasNoManagedInstance)
 {
 	EXPECT_EQ(Uge::ScriptEngine::GetManagedInstance(Uge::UUID(42)), nullptr);
 	EXPECT_EQ(Uge::ScriptEngine::GetEntityScriptInstance(Uge::UUID(42)), nullptr);
+}
+
+TEST_F(ScriptEngineTest, RemovingAnEntitysFieldValuesLeavesTheOthers)
+{
+	(*Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(1)))["Speed"].SetValue(1.0f);
+	(*Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(2)))["Speed"].SetValue(2.0f);
+
+	Uge::ScriptEngine::RemoveScriptFieldMap(Uge::UUID(1));
+
+	EXPECT_TRUE(Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(1))->empty());
+	EXPECT_EQ(Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(2))->size(), 1u);
+}
+
+TEST(ScriptEngineWithoutInitTest, RemovingFieldValuesBeforeInitDoesNothing)
+{
+	Uge::ScriptEngine::RemoveScriptFieldMap(Uge::UUID(1));
+	EXPECT_EQ(Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(1)), nullptr);
+}
+
+TEST(ScriptFieldInstanceTest, ASmallerValueClearsTheRestOfTheBuffer)
+{
+	Uge::ScriptFieldInstance field;
+	field.SetValue(std::numeric_limits<uint64_t>::max());
+
+	field.SetValue((uint8_t)1);
+
+	EXPECT_EQ(field.GetValue<uint64_t>(), 1u);
+}
+
+TEST(ScriptFieldInstanceTest, HoldsAStringBesideTheBuffer)
+{
+	Uge::ScriptFieldInstance field;
+	field.SetString("Hello");
+
+	Uge::ScriptFieldInstance copy = field;
+
+	EXPECT_EQ(copy.GetString(), "Hello");
+	EXPECT_EQ(field.GetString(), "Hello");
 }

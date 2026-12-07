@@ -1,6 +1,7 @@
 #include <ugpch.h>
 #include "SceneHierarchyPanel.h"
 
+#include "Uge/Core/Utf8.h"
 #include "Uge/Scripting/ScriptEngine.h"
 #include "Uge/Utils/PlatformUtils.h"
 #include "Uge/UI/UI.h"
@@ -25,7 +26,180 @@ namespace Uge
 
 	// The X, Y and Z button font; null until the editor sets one.
 	static ImFont* s_boldFont = nullptr;
-	
+
+	// The drag-and-drop payload of an entity dragged from the hierarchy: its UUID.
+	static constexpr const char* s_entityPayload = "SCENE_ENTITY";
+
+	// A drag box for a script field stored as T.
+	template<typename T>
+	static bool DragScriptNumber(const char* label, ScriptFieldInstance& value, ImGuiDataType dataType, float speed)
+	{
+		T number = value.GetValue<T>();
+		if (!ImGui::DragScalar(label, dataType, &number, speed))
+		{
+			return false;
+		}
+
+		value.SetValue(number);
+		return true;
+	}
+
+	bool DrawScriptField(const std::string& name, ScriptFieldInstance& value, Scene& scene)
+	{
+		const char* label = name.c_str();
+		bool changed = false;
+
+		// Keeps a field's widgets apart from the component's own, whatever the field is called.
+		ImGui::PushID(label);
+
+		switch (value.Field.Type)
+		{
+			case ScriptFieldType::None:
+				break;
+
+			case ScriptFieldType::Float:  changed = DragScriptNumber<float>(label, value, ImGuiDataType_Float, dragSpeed); break;
+			case ScriptFieldType::Double: changed = DragScriptNumber<double>(label, value, ImGuiDataType_Double, dragSpeed); break;
+			case ScriptFieldType::Byte:   changed = DragScriptNumber<int8_t>(label, value, ImGuiDataType_S8, 1.0f); break;
+			case ScriptFieldType::UByte:  changed = DragScriptNumber<uint8_t>(label, value, ImGuiDataType_U8, 1.0f); break;
+			case ScriptFieldType::Short:  changed = DragScriptNumber<int16_t>(label, value, ImGuiDataType_S16, 1.0f); break;
+			case ScriptFieldType::UShort: changed = DragScriptNumber<uint16_t>(label, value, ImGuiDataType_U16, 1.0f); break;
+			case ScriptFieldType::Int:    changed = DragScriptNumber<int32_t>(label, value, ImGuiDataType_S32, 1.0f); break;
+			case ScriptFieldType::UInt:   changed = DragScriptNumber<uint32_t>(label, value, ImGuiDataType_U32, 1.0f); break;
+			case ScriptFieldType::Long:   changed = DragScriptNumber<int64_t>(label, value, ImGuiDataType_S64, 1.0f); break;
+			case ScriptFieldType::ULong:  changed = DragScriptNumber<uint64_t>(label, value, ImGuiDataType_U64, 1.0f); break;
+
+			case ScriptFieldType::Vector2:
+			{
+				glm::vec2 vector = value.GetValue<glm::vec2>();
+				if (ImGui::DragFloat2(label, glm::value_ptr(vector), dragSpeed))
+				{
+					value.SetValue(vector);
+					changed = true;
+				}
+				break;
+			}
+			case ScriptFieldType::Vector3:
+			{
+				glm::vec3 vector = value.GetValue<glm::vec3>();
+				if (ImGui::DragFloat3(label, glm::value_ptr(vector), dragSpeed))
+				{
+					value.SetValue(vector);
+					changed = true;
+				}
+				break;
+			}
+			case ScriptFieldType::Vector4:
+			{
+				glm::vec4 vector = value.GetValue<glm::vec4>();
+				if (ImGui::DragFloat4(label, glm::value_ptr(vector), dragSpeed))
+				{
+					value.SetValue(vector);
+					changed = true;
+				}
+				break;
+			}
+
+			case ScriptFieldType::Bool:
+			{
+				bool checked = value.GetValue<bool>();
+				if (ImGui::Checkbox(label, &checked))
+				{
+					value.SetValue(checked);
+					changed = true;
+				}
+				break;
+			}
+
+			case ScriptFieldType::Char:
+			{
+				// Shown as UTF-8, with 0 as empty text. Clicking selects the character, so typing
+				// replaces it; the last character typed is kept.
+				const uint16_t character = value.GetValue<uint16_t>();
+				std::string text = character != 0 ? Utf8::Encode(character) : std::string();
+				if (ImGui::InputText(label, &text, ImGuiInputTextFlags_AutoSelectAll))
+				{
+					uint32_t typed = 0;
+					for (size_t offset = 0; offset < text.size(); )
+					{
+						typed = Utf8::DecodeNext(text, offset);
+					}
+
+					// A C# char is one UTF-16 code unit, which can't hold a character above U+FFFF.
+					if (typed <= 0xFFFF)
+					{
+						value.SetValue((uint16_t)typed);
+						changed = true;
+					}
+				}
+				break;
+			}
+
+			case ScriptFieldType::String:
+			{
+				std::string text = value.GetString();
+				if (ImGui::InputText(label, &text))
+				{
+					value.SetString(std::move(text));
+					changed = true;
+				}
+				break;
+			}
+
+			case ScriptFieldType::Entity:
+			{
+				const UUID entityID = value.GetValue<UUID>();
+				std::string target = "None";
+				if ((uint64_t)entityID != 0)
+				{
+					Entity entity = scene.GetEntityByUUID(entityID);
+					target = entity ? entity.GetName() : fmt::format("Missing ({})", (uint64_t)entityID);
+				}
+
+				// Room for the clear button, so the label lines up with the other fields.
+				const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+				float slotWidth = ImGui::CalcItemWidth();
+				if ((uint64_t)entityID != 0)
+				{
+					slotWidth -= ImGui::GetFrameHeight() + spacing;
+				}
+
+				// "###" fixes the ID, so an entity name can't change it.
+				ImGui::Button((target + "###Slot").c_str(), ImVec2(slotWidth, 0.0f));
+				if (ImGui::IsItemHovered())
+				{
+					ImGui::SetTooltip("Drag an entity here from the hierarchy");
+				}
+				if (ImGui::BeginDragDropTarget())
+				{
+					const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(s_entityPayload);
+					if (payload && payload->DataSize == sizeof(UUID))
+					{
+						value.SetValue(*(const UUID*)payload->Data);
+						changed = true;
+					}
+					ImGui::EndDragDropTarget();
+				}
+
+				if ((uint64_t)entityID != 0)
+				{
+					ImGui::SameLine(0.0f, spacing);
+					if (ImGui::Button("X", ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+					{
+						value.SetValue(UUID(0));
+						changed = true;
+					}
+				}
+
+				ImGui::SameLine(0.0f, spacing);
+				ImGui::TextUnformatted(label);
+				break;
+			}
+		}
+
+		ImGui::PopID();
+		return changed;
+	}
+
 	static bool DrawVec3Control(const std::string& label, glm::vec3& values,
 		float resetValue = 0.0f, float columnWidth = 100.0f)
 	{
@@ -305,6 +479,16 @@ namespace Uge
 			m_selectionContext = entity;
 
 		}
+
+		// Dropped on an Entity field of a script.
+		if (ImGui::BeginDragDropSource())
+		{
+			const UUID entityID = entity.GetUUID();
+			ImGui::SetDragDropPayload(s_entityPayload, &entityID, sizeof(UUID));
+			ImGui::TextUnformatted(tag.c_str());
+			ImGui::EndDragDropSource();
+		}
+
 		bool entityDeleted = false;
 		if (ImGui::BeginPopupContextItem())
 		{
@@ -543,24 +727,14 @@ namespace Uge
 					Ref<ScriptInstance> scriptInstance = ScriptEngine::GetEntityScriptInstance(entity.GetUUID());
 					if (scriptInstance)
 					{
-						const auto& fields = scriptInstance->GetScriptClass()->GetFields();
-
-						for (const auto& [name, field] : fields)
+						// Read from the script object every frame, and written back when changed.
+						for (const auto& [name, field] : scriptInstance->GetScriptClass()->GetFields())
 						{
-
-							if (field.Type == ScriptFieldType::Float)
+							ScriptFieldInstance value;
+							if (scriptInstance->GetFieldValue(name, value) && DrawScriptField(name, value, *scene))
 							{
-
-								float data = scriptInstance->GetFieldValue<float>(name);
-								if (ImGui::DragFloat(name.c_str(), &data, 0.1f))
-								{
-
-									scriptInstance->SetFieldValue(name, data);
-
-								}
-
+								scriptInstance->SetFieldValue(name, value);
 							}
-
 						}
 					}
 					else
@@ -582,43 +756,29 @@ namespace Uge
 
 						ScriptFieldMap& entityFields = *ScriptEngine::GetScriptFieldMap(entity.GetUUID()); // Not null: a class exists, so the engine is initialized.
 
-
 						for (const auto& [name, field] : fields)
 						{
-							// A value stored for the field.
-							if (entityFields.find(name) != entityFields.end())
+							if (field.Type == ScriptFieldType::None)
 							{
-								ScriptFieldInstance& scriptField = entityFields[name];
-								if (field.Type == ScriptFieldType::Float)
-								{
-
-									float data = scriptField.GetValue<float>();
-									if (ImGui::DragFloat(name.c_str(), &data, 0.1f))
-									{
-										scriptField.SetValue<float>(data);
-									}
-
-								}
-							}
-							else
-							{
-
-								if (field.Type == ScriptFieldType::Float)
-								{
-
-									float data = 0.0f;
-									if (ImGui::DragFloat(name.c_str(), &data, 0.1f))
-									{
-										ScriptFieldInstance& fieldInstance = entityFields[name];
-										fieldInstance.Field = field;
-										fieldInstance.SetValue<float>(data);
-									}
-
-								}
+								continue;
 							}
 
+							// The stored value, edited in place.
+							auto it = entityFields.find(name);
+							if (it != entityFields.end() && it->second.Field.Type == field.Type)
+							{
+								DrawScriptField(name, it->second, *scene);
+								continue;
+							}
 
-
+							// No stored value, or one of another type after a reload: shows zero, and
+							// what the user enters is stored.
+							ScriptFieldInstance value;
+							value.Field = field;
+							if (DrawScriptField(name, value, *scene))
+							{
+								entityFields[name] = std::move(value);
+							}
 						}
 					}
 

@@ -71,6 +71,9 @@ namespace Uge
 		/**
 		 * @brief Destroys an entity.
 		 * @param entity The entity; handles to it become invalid.
+		 *
+		 * During Play this also destroys its script object. Outside Play it forgets its stored
+		 * script field values.
 		 */
 		void DestroyEntity(Entity entity);
 
@@ -149,7 +152,7 @@ namespace Uge
 		/**
 		 * @brief Copies an entity and its components, with a new UUID.
 		 * @param entity Entity to copy.
-		 * @return The copy.
+		 * @return The copy. If the entity has a script, the copy gets its stored field values.
 		 */
 		Entity DuplicateEntity(Entity entity);
 

@@ -174,6 +174,82 @@ TEST_F(SceneTest, ACopiedSceneHasNoLiveBodies)
 namespace
 {
 
+	/** @brief An empty scene, and the script engine's field storage without Mono. */
+	class SceneScriptFieldTest : public SceneTest
+	{
+	protected:
+		void SetUp() override
+		{
+			if (std::filesystem::exists("mono/lib"))
+			{
+				GTEST_SKIP() << "Mono's runtime is in the working directory; run the tests from the repo root.";
+			}
+			Uge::ScriptEngine::Init();
+			SceneTest::SetUp();
+		}
+
+		void TearDown() override { Uge::ScriptEngine::Shutdown(); }
+
+		/** @brief Gives an entity a script and stores a float field value for it. */
+		void StoreSpeed(Entity entity, float speed)
+		{
+			if (!entity.HasComponent<Uge::ScriptComponent>())
+			{
+				entity.AddComponent<Uge::ScriptComponent>().ClassName = "Game.Player";
+			}
+			Uge::ScriptFieldInstance& field = (*Uge::ScriptEngine::GetScriptFieldMap(entity.GetUUID()))["Speed"];
+			field.Field.Name = "Speed";
+			field.Field.Type = Uge::ScriptFieldType::Float;
+			field.SetValue(speed);
+		}
+
+		/** @brief The stored Speed value, or -1 if there is none. */
+		float StoredSpeed(Uge::UUID id)
+		{
+			Uge::ScriptFieldMap& fields = *Uge::ScriptEngine::GetScriptFieldMap(id);
+			auto it = fields.find("Speed");
+			return it == fields.end() ? -1.0f : it->second.GetValue<float>();
+		}
+	};
+
+}
+
+TEST_F(SceneScriptFieldTest, DestroyingAnEntityForgetsItsFieldValues)
+{
+	Entity entity = m_scene->CreateEntity("Player");
+	const Uge::UUID id = entity.GetUUID();
+	StoreSpeed(entity, 4.0f);
+
+	m_scene->DestroyEntity(entity);
+
+	EXPECT_EQ(StoredSpeed(id), -1.0f);
+}
+
+TEST_F(SceneScriptFieldTest, DuplicatingAnEntityCopiesItsFieldValues)
+{
+	Entity source = m_scene->CreateEntity("Player");
+	StoreSpeed(source, 4.0f);
+
+	Entity copy = m_scene->DuplicateEntity(source);
+	EXPECT_EQ(StoredSpeed(copy.GetUUID()), 4.0f);
+
+	// The copy's values are its own.
+	StoreSpeed(copy, 7.0f);
+	EXPECT_EQ(StoredSpeed(source.GetUUID()), 4.0f);
+}
+
+TEST_F(SceneScriptFieldTest, DuplicatingAnEntityWithoutAScriptStoresNoFieldValues)
+{
+	Entity source = m_scene->CreateEntity("Crate");
+
+	Entity copy = m_scene->DuplicateEntity(source);
+
+	EXPECT_TRUE(Uge::ScriptEngine::GetScriptFieldMap(copy.GetUUID())->empty());
+}
+
+namespace
+{
+
 	/** @brief A scene that can run Play: physics, and the script engine without Mono. */
 	class ScenePlayTest : public UgeTests::PhysicsFixture
 	{
@@ -219,6 +295,27 @@ TEST_F(ScenePlayTest, DestroyingAnEntityDuringPlayRemovesItsBody)
 	EXPECT_TRUE(BodiesAtOrigin(scene).empty());
 
 	scene.OnRuntimeStop();
+}
+
+TEST_F(ScenePlayTest, DestroyingAnEntityDuringPlayKeepsItsFieldValues)
+{
+	// Play runs on a copy of the scene, whose entities have the editor scene's UUIDs.
+	Scene scene;
+	Entity entity = scene.CreateEntity("Player");
+	entity.AddComponent<Uge::ScriptComponent>().ClassName = "Game.Player";
+	Uge::ScriptFieldInstance& speed = (*Uge::ScriptEngine::GetScriptFieldMap(entity.GetUUID()))["Speed"];
+	speed.Field.Name = "Speed";
+	speed.Field.Type = Uge::ScriptFieldType::Float;
+	speed.SetValue(4.0f);
+	const Uge::UUID id = entity.GetUUID();
+
+	scene.OnRuntimeStart();
+	scene.DestroyEntity(entity);
+	scene.OnRuntimeStop();
+
+	Uge::ScriptFieldMap& fields = *Uge::ScriptEngine::GetScriptFieldMap(id);
+	ASSERT_NE(fields.find("Speed"), fields.end());
+	EXPECT_EQ(fields.at("Speed").GetValue<float>(), 4.0f);
 }
 
 TEST_F(ScenePlayTest, RemovingARigidbodyDuringPlayRemovesItsBody)

@@ -210,6 +210,12 @@ namespace Uge
 		{
 			ScriptEngine::OnDestroyEntity(entity.GetUUID());
 		}
+		else
+		{
+			// During Play the stored field values stay, because the editor scene's entity has
+			// the same UUID.
+			ScriptEngine::RemoveScriptFieldMap(entity.GetUUID());
+		}
 
 		m_entityMap.erase(entity.GetUUID());
 		m_registry.destroy(entity);
@@ -756,6 +762,18 @@ namespace Uge
 		std::string name = entity.GetName();
 		Entity newEnt = CreateEntity(name);
 		CopyComponentIfExists(AllComponents{}, newEnt, entity);
+
+		// Field values are kept by UUID, so the copy needs its own.
+		if (entity.HasComponent<ScriptComponent>())
+		{
+			ScriptFieldMap* fields = ScriptEngine::GetScriptFieldMap(entity.GetUUID());
+			if (fields && !fields->empty())
+			{
+				ScriptFieldMap copy = *fields;
+				*ScriptEngine::GetScriptFieldMap(newEnt.GetUUID()) = std::move(copy);
+			}
+		}
+
 		return newEnt;
 
 	}
