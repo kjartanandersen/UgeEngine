@@ -283,13 +283,47 @@ namespace Uge
 
 	}
 
-	MonoObject* ScriptClass::InvokeMethod(MonoObject* instance, MonoMethod* method, void** params)
+	MonoObject* ScriptClass::InvokeMethod(MonoObject* instance, MonoMethod* method, void** params, MonoObject** exception)
 	{
+		*exception = nullptr;
+		if (!method)
+		{
+			return nullptr;
+		}
 
-		return mono_runtime_invoke(method, instance, params, nullptr);
-
+		return mono_runtime_invoke(method, instance, params, exception);
 	}
-	
+
+	std::string ScriptClass::GetFullName() const
+	{
+		return m_classNamspace.empty() ? m_className : m_classNamspace + "." + m_className;
+	}
+
+	/**
+	 * @brief The exception's `ToString()`: its type, message and managed stack trace.
+	 * @param exception The exception.
+	 * @return The text, or the exception's type name if `ToString()` throws as well.
+	 */
+	static std::string ManagedExceptionText(MonoObject* exception)
+	{
+		MonoObject* toStringException = nullptr;
+		MonoString* managedText = mono_object_to_string(exception, &toStringException);
+		if (!managedText || toStringException)
+		{
+			MonoClass* exceptionClass = mono_object_get_class(exception);
+			return fmt::format("{}.{} (its ToString() threw as well)",
+				mono_class_get_namespace(exceptionClass), mono_class_get_name(exceptionClass));
+		}
+
+		char* utf8 = mono_string_to_utf8(managedText);
+		std::string text = utf8 ? utf8 : "";
+		mono_free(utf8);
+
+		// Mono ends the stack trace with a space and a line break.
+		text.erase(text.find_last_not_of(" \t\r\n") + 1);
+		return text;
+	}
+
 
 	void ScriptEngine::Init()
 	{
@@ -389,10 +423,41 @@ namespace Uge
 
 
 
+	/**
+	 * @brief Makes Mono's JIT test for null before each dereference in managed code. Call
+	 * before `mono_jit_init`, which reads `MONO_DEBUG`. Options already in `MONO_DEBUG` are
+	 * kept.
+	 *
+	 * Without it, a null dereference in a script faults, and Mono turns the access violation
+	 * into a NullReferenceException. A debugger attached to the editor stops on each of those
+	 * access violations, every frame, although Mono handles them.
+	 */
+	static void EnableExplicitNullChecks()
+	{
+		constexpr const char* option = "explicit-null-checks";
+
+		std::string options;
+		char* existing = nullptr;
+		size_t length = 0;
+		if (_dupenv_s(&existing, &length, "MONO_DEBUG") == 0 && existing)
+		{
+			options = existing;
+			free(existing);
+		}
+
+		if (options.find(option) != std::string::npos)
+		{
+			return;
+		}
+
+		options += options.empty() ? option : std::string(",") + option;
+		_putenv_s("MONO_DEBUG", options.c_str());
+	}
+
 	void ScriptEngine::InitMono()
 	{
-	
 		mono_set_assemblies_path(s_monoAssembliesPath);
+		EnableExplicitNullChecks();
 
 		MonoDomain* rootDomain = mono_jit_init("UgeJITRuntime");
 		UG_CORE_ASSERT(rootDomain);
@@ -570,12 +635,9 @@ namespace Uge
 
 	MonoObject* ScriptEngine::InstantiateClass(MonoClass* monoClass)
 	{
-
-		MonoObject* instance = mono_object_new(s_data->AppDomain, monoClass);
-		mono_runtime_object_init(instance);
-
-		return instance;
-
+		// Runs no constructor: ScriptInstance runs them through InvokeMethod, which catches
+		// their exceptions. mono_runtime_object_init would end the process on one.
+		return mono_object_new(s_data->AppDomain, monoClass);
 	}
 
 	void ScriptEngine::LoadAssemblyClasses()
@@ -652,33 +714,73 @@ namespace Uge
 	}
 
 	ScriptInstance::ScriptInstance(Ref<ScriptClass> scriptClass, Entity entity)
-		: m_scriptClass(scriptClass)
+		: m_scriptClass(scriptClass), m_entityName(entity.GetName()), m_entityID(entity.GetUUID())
 	{
+		const std::string className = m_scriptClass->GetFullName();
+
+		// The script class's own constructor, which runs its field initializers. GetMethod
+		// doesn't search base classes, so Entity's is never used in its place.
+		MonoMethod* defaultConstructor = m_scriptClass->GetMethod(".ctor", 0);
+		if (!defaultConstructor)
+		{
+			UG_CORE_ERROR("{0} has no parameterless constructor, so it can't be created for entity '{1}' ({2}); the script won't run.",
+				className, m_entityName, (uint64_t)m_entityID);
+			return;
+		}
+
+		MonoMethod* entityConstructor = s_data->EntityMonoClass.GetMethod(".ctor", 1);
+		if (!entityConstructor)
+		{
+			UG_CORE_ERROR("Uge.Entity has no constructor that takes an entity ID, so Uge-ScriptCore.dll doesn't match the engine; {0} won't run on entity '{1}' ({2}).",
+				className, m_entityName, (uint64_t)m_entityID);
+			return;
+		}
+
+		MonoObject* object = m_scriptClass->Instantiate();
+		if (!object)
+		{
+			UG_CORE_ERROR("Could not create a {0} object for entity '{1}' ({2}); the script won't run.",
+				className, m_entityName, (uint64_t)m_entityID);
+			return;
+		}
 
 		// Held by a GC handle at once, or the next collection could free or move the object.
-		m_gcHandle = mono_gchandle_new(scriptClass->Instantiate(), false);
+		m_gcHandle = mono_gchandle_new(object, false);
 
-		m_constructor = s_data->EntityMonoClass.GetMethod(".ctor", 1);
-		m_onCreateMethod = scriptClass->GetMethod("OnCreate", 0);
-		m_onUpdateMethod = scriptClass->GetMethod("OnUpdate", 1);
-
-		// The Entity constructor takes the entity's UUID.
+		// The Entity constructor then sets the entity's UUID. A static constructor that throws
+		// shows up here too, as a TypeInitializationException from the first call.
+		MonoObject* exception = nullptr;
+		m_scriptClass->InvokeMethod(GetManagedMonoObject(), defaultConstructor, nullptr, &exception);
+		if (!exception)
 		{
-			UUID entityID = entity.GetUUID();
+			UUID entityID = m_entityID;
 			void* param = &entityID;
-			m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_constructor, &param);
+			m_scriptClass->InvokeMethod(GetManagedMonoObject(), entityConstructor, &param, &exception);
 		}
+		if (exception)
+		{
+			LogException("The " + className + " constructor", ManagedExceptionText(exception) + "\nThe script won't run.");
+			return;
+		}
+
+		m_onCreateMethod = m_scriptClass->GetMethod("OnCreate", 0);
+		if (MonoMethod* onUpdate = m_scriptClass->GetMethod("OnUpdate", 1))
+		{
+			m_onUpdateThunk = (OnUpdateThunk)mono_method_get_unmanaged_thunk(onUpdate);
+		}
+
+		m_constructed = true;
 	}
 
 	ScriptInstance::~ScriptInstance()
 	{
+		LogRepeatedUpdateExceptions();
+
 		// Must run before the object's domain is unloaded.
 		if (m_gcHandle)
 		{
 			mono_gchandle_free(m_gcHandle);
 		}
-
-
 	}
 
 	MonoObject* ScriptInstance::GetManagedMonoObject()
@@ -688,16 +790,68 @@ namespace Uge
 
 	void ScriptInstance::InvokeOnCreate()
 	{
+		if (!m_onCreateMethod)
+		{
+			return;
+		}
 
-		m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_onCreateMethod);
+		MonoObject* exception = nullptr;
+		m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_onCreateMethod, nullptr, &exception);
+		if (exception)
+		{
+			LogException(m_scriptClass->GetFullName() + ".OnCreate", ManagedExceptionText(exception));
+		}
 	}
 
 	void ScriptInstance::InvokeOnUpdate(float ts)
 	{
+		if (!m_onUpdateThunk)
+		{
+			return;
+		}
 
-		void* param = &ts;
+		// The thunk calls the method directly, without mono_runtime_invoke's argument array.
+		// It catches any exception and stores it here.
+		MonoException* exception = nullptr;
+		m_onUpdateThunk(GetManagedMonoObject(), ts, &exception);
+		if (!exception)
+		{
+			LogRepeatedUpdateExceptions();
+			return;
+		}
 
-		m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_onUpdateMethod, &param);
+		std::string text = ManagedExceptionText((MonoObject*)exception);
+		if (text == m_lastUpdateException)
+		{
+			m_repeatedUpdateExceptions++;
+			return;
+		}
+
+		LogRepeatedUpdateExceptions();
+		LogException(m_scriptClass->GetFullName() + ".OnUpdate", text);
+		m_lastUpdateException = std::move(text);
+	}
+
+	void ScriptInstance::LogException(const std::string& source, const std::string& text) const
+	{
+		UG_CORE_ERROR("[C#] {0} threw on entity '{1}' ({2}): {3}", source, m_entityName, (uint64_t)m_entityID, text);
+	}
+
+	void ScriptInstance::LogRepeatedUpdateExceptions()
+	{
+		if (m_lastUpdateException.empty())
+		{
+			return;
+		}
+
+		if (m_repeatedUpdateExceptions > 0)
+		{
+			UG_CORE_ERROR("[C#] {0}.OnUpdate threw the same exception {1} more times on entity '{2}' ({3})",
+				m_scriptClass->GetFullName(), m_repeatedUpdateExceptions, m_entityName, (uint64_t)m_entityID);
+		}
+
+		m_lastUpdateException.clear();
+		m_repeatedUpdateExceptions = 0;
 	}
 
 	bool ScriptInstance::GetFieldValueInternal(const std::string& name, void* buf)
@@ -765,6 +919,11 @@ namespace Uge
 		{
 			UUID entityID = entity.GetUUID();
 			Ref<ScriptInstance> instance = CreateRef<ScriptInstance>(s_data->EntityClasses[sc.ClassName], entity);
+			if (!instance->IsConstructed())
+			{
+				// The constructor has logged why.
+				return;
+			}
 			s_data->EntityInstances[entityID] = instance;
 
 			if (s_data->EntityScriptFields.find(entityID) != s_data->EntityScriptFields.end())

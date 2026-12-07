@@ -19,6 +19,8 @@ extern "C"
 	typedef struct _MonoClass MonoClass;
 	/** @brief A managed object. */
 	typedef struct _MonoObject MonoObject;
+	/** @brief A managed exception. */
+	typedef struct _MonoException MonoException;
 	/** @brief A managed method. */
 	typedef struct _MonoMethod MonoMethod;
 	/** @brief A loaded assembly. */
@@ -156,8 +158,8 @@ namespace Uge
 		ScriptClass(const std::string& classNamespace, const std::string& className, bool isCore = false);
 
 		/**
-		 * @brief Allocates an object of the class, without running its constructor.
-		 * @return The object.
+		 * @brief Allocates an object of the class, without running its constructors.
+		 * @return The object, or null if Mono can't create it.
 		 */
 		MonoObject* Instantiate();
 
@@ -165,17 +167,27 @@ namespace Uge
 		 * @brief A method, by name and parameter count.
 		 * @param name Method name.
 		 * @param parameterCount Number of parameters.
-		 * @return The method, or null.
+		 * @return The method, or null. Base classes aren't searched.
 		 */
 		MonoMethod* GetMethod(const std::string& name, int parameterCount);
 		/**
-		 * @brief Calls a method.
+		 * @brief Calls a method, and catches any exception it throws.
 		 * @param instance Object to call on; null for a static method.
-		 * @param method The method.
+		 * @param method The method. If it is null, nothing is called.
 		 * @param params Pointers to the arguments, or null.
-		 * @return The boxed result, or null for `void`.
+		 * @param exception Set to the exception the method threw, or to null.
+		 * @return The boxed result; null for `void`, a null method, or an exception.
+		 *
+		 * An exception that isn't caught would reach Mono's unhandled-exception handler, which
+		 * ends the process.
 		 */
-		MonoObject* InvokeMethod(MonoObject* instance, MonoMethod* method, void** params = nullptr);
+		MonoObject* InvokeMethod(MonoObject* instance, MonoMethod* method, void** params, MonoObject** exception);
+
+		/**
+		 * @brief The class's full name.
+		 * @return The name, such as `Sandbox.Player`.
+		 */
+		std::string GetFullName() const;
 
 		/**
 		 * @brief The public fields.
@@ -202,19 +214,29 @@ namespace Uge
 	 *
 	 * Holds the managed object through a strong GC handle. Mono doesn't scan native memory,
 	 * so a raw pointer would neither keep the object alive nor follow it when it moves.
+	 *
+	 * An exception thrown by the script is logged with its managed stack trace, and the
+	 * editor keeps running.
 	 */
 	class ScriptInstance
 	{
 
 	public:
 		/**
-		 * @brief Creates the object and runs its constructor with the entity's UUID.
+		 * @brief Creates the object, runs the class's parameterless constructor, then the
+		 * `Entity` constructor with the entity's UUID.
 		 * @param scriptClass Class to create.
 		 * @param entity The entity.
+		 *
+		 * If the class has no parameterless constructor, or the object can't be created, or a
+		 * constructor throws, it logs an error and IsConstructed() returns `false`.
 		 */
 		ScriptInstance(Ref<ScriptClass> scriptClass, Entity entity);
 
-		/** @brief Releases the GC handle, so Mono can collect the object. */
+		/**
+		 * @brief Releases the GC handle, so Mono can collect the object. Logs how often
+		 * `OnUpdate` repeated its last exception, if that hasn't been logged.
+		 */
 		~ScriptInstance();
 
 		/** @brief Not copyable; both copies would free the GC handle. */
@@ -222,11 +244,21 @@ namespace Uge
 		/** @brief Not copyable; both copies would free the GC handle. */
 		ScriptInstance& operator=(const ScriptInstance&) = delete;
 
-		/** @brief Calls the script's `OnCreate`. */
+		/**
+		 * @brief Whether the constructors ran without throwing.
+		 * @return `false` if construction failed; the instance mustn't be used then.
+		 */
+		bool IsConstructed() const { return m_constructed; }
+
+		/** @brief Calls the script's `OnCreate`, if it has one. Logs an exception. */
 		void InvokeOnCreate();
 		/**
-		 * @brief Calls the script's `OnUpdate`.
+		 * @brief Calls the script's `OnUpdate`, if it has one, through an unmanaged thunk.
 		 * @param ts Seconds since the last frame.
+		 *
+		 * An exception is logged. If the next calls throw the same exception again, they are
+		 * counted, and the count is logged once a call returns normally or throws something
+		 * else, so a script that throws every frame doesn't fill the log.
 		 */
 		void InvokeOnUpdate(float ts);
 
@@ -283,12 +315,28 @@ namespace Uge
 		bool GetFieldValueInternal(const std::string& name, void* buf);
 		bool SetFieldValueInternal(const std::string& name, const void* val);
 
+		void LogException(const std::string& source, const std::string& text) const;
+		void LogRepeatedUpdateExceptions();
+
 	private:
+		// The thunk for `void OnUpdate(float)`: the object, the argument, then where the thunk
+		// stores an exception.
+		using OnUpdateThunk = void(*)(MonoObject*, float, MonoException**);
+
 		Ref<ScriptClass> m_scriptClass;
 		uint32_t m_gcHandle = 0;				///< Strong GC handle that keeps the object alive.
-		MonoMethod* m_constructor = nullptr;
 		MonoMethod* m_onCreateMethod = nullptr;
-		MonoMethod* m_onUpdateMethod = nullptr;
+		OnUpdateThunk m_onUpdateThunk = nullptr;
+		bool m_constructed = false;
+
+		// For messages. Copied at creation, so the destructor doesn't read the entity.
+		std::string m_entityName;
+		UUID m_entityID;
+
+		// The text of the last exception OnUpdate threw, and how many calls since have thrown
+		// it again without being logged.
+		std::string m_lastUpdateException;
+		uint32_t m_repeatedUpdateExceptions = 0;
 
 		inline static char s_fieldValueBuffer[8];
 
@@ -399,8 +447,9 @@ namespace Uge
 		 * @brief Creates an entity's script object and calls `OnCreate`.
 		 * @param entity An entity with a Uge::ScriptComponent.
 		 *
-		 * A missing class gets one warning and no object. A stored value whose type no longer
-		 * matches its field is skipped, with a warning.
+		 * A missing class gets one warning and no object. An object whose construction fails is
+		 * dropped too, after Uge::ScriptInstance::ScriptInstance has logged the error. A stored
+		 * value whose type no longer matches its field is skipped, with a warning.
 		 */
 		static void OnCreateEntity(Entity entity);
 
