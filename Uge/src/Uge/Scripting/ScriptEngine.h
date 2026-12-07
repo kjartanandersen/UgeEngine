@@ -489,7 +489,7 @@ namespace Uge
 		/**
 		 * @brief The managed object of an entity's script.
 		 * @param entityID The entity.
-		 * @return The object, or null.
+		 * @return The object, or null if the entity has no script object.
 		 */
 		static MonoObject* GetManagedInstance(UUID entityID);
 

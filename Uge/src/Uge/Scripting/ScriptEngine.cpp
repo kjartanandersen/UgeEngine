@@ -1019,10 +1019,13 @@ namespace Uge
 
 	MonoObject* ScriptEngine::GetManagedInstance(UUID entityID)
 	{
-		
-		UG_CORE_ASSERT(s_data->EntityInstances.find(entityID) != s_data->EntityInstances.end());
+		auto it = s_data->EntityInstances.find(entityID);
+		if (it == s_data->EntityInstances.end())
+		{
+			return nullptr;
+		}
 
-		return s_data->EntityInstances.at(entityID)->GetManagedMonoObject();
+		return it->second->GetManagedMonoObject();
 	}
 
 }

@@ -53,3 +53,9 @@ TEST_F(ScriptEngineTest, UnloadingAProjectForgetsItsFieldValues)
 	ASSERT_NE(fields, nullptr);
 	EXPECT_TRUE(fields->empty());
 }
+
+TEST_F(ScriptEngineTest, AnEntityWithoutAScriptObjectHasNoManagedInstance)
+{
+	EXPECT_EQ(Uge::ScriptEngine::GetManagedInstance(Uge::UUID(42)), nullptr);
+	EXPECT_EQ(Uge::ScriptEngine::GetEntityScriptInstance(Uge::UUID(42)), nullptr);
+}
