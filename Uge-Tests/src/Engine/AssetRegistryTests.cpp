@@ -28,6 +28,18 @@ using UgeTests::TempProject;
 namespace
 {
 
+	std::string ReadText(const std::filesystem::path& path)
+	{
+		std::ifstream in(path, std::ios::binary);
+		return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	}
+
+	void WriteText(const std::filesystem::path& path, const std::string& text)
+	{
+		std::ofstream out(path, std::ios::binary | std::ios::trunc);
+		out << text;
+	}
+
 	/**
 	 * @brief A project with an asset manager. Only scenes can be imported without a GPU.
 	 */
@@ -112,7 +124,7 @@ TEST_F(AssetRegistryTest, ImportingRegistersTypeAndPath)
 {
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
 
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 
 	ASSERT_NE((uint64_t)handle, 0ull);
 	EXPECT_TRUE(Manager().IsAssetHandleValid(handle));
@@ -130,23 +142,11 @@ TEST_F(AssetRegistryTest, ImportedAssetResolvesToItsContents)
 	std::filesystem::create_directories(absolute.parent_path());
 	Uge::SceneSerializer(source).Serialize(absolute);
 
-	const AssetHandle handle = Manager().ImportAsset("Scenes/One.uge", "One");
+	const AssetHandle handle = Manager().GetOrImportAsset("Scenes/One.uge", "One");
 
 	Uge::Ref<Scene> loaded = AssetManager::GetAsset<Scene>(handle);
 	ASSERT_NE(loaded, nullptr);
 	EXPECT_TRUE(loaded->FindEntityByName("Imported"));
-}
-
-TEST_F(AssetRegistryTest, ImportingTheSameFileTwiceCreatesTwoAssets)
-{
-	// ImportAsset always makes a new handle; GetOrImportAsset doesn't.
-	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-
-	const AssetHandle first = Manager().ImportAsset(relative);
-	const AssetHandle second = Manager().ImportAsset(relative);
-
-	EXPECT_NE((uint64_t)first, (uint64_t)second);
-	EXPECT_EQ(Manager().GetAssetRegistry().size(), 2u);
 }
 
 TEST_F(AssetRegistryTest, GetOrImportReusesTheExistingHandle)
@@ -164,7 +164,7 @@ TEST_F(AssetRegistryTest, RegistrySurvivesAReload)
 {
 	// Handles survive closing and reopening the project.
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 
 	Manager().SerializeAssetRegistry();
 
@@ -207,7 +207,7 @@ TEST_F(AssetRegistryTest, LoadedAssetOfAnotherTypeResolvesToNull)
 TEST_F(AssetRegistryTest, RegisteredAssetOfAnotherTypeResolvesToNull)
 {
 	// The same for an asset not yet loaded, which then still loads as its own type.
-	const AssetHandle handle = Manager().ImportAsset(WriteScene("Scenes/NotATexture.uge"), "NotATexture");
+	const AssetHandle handle = Manager().GetOrImportAsset(WriteScene("Scenes/NotATexture.uge"), "NotATexture");
 
 	EXPECT_EQ(AssetManager::GetAsset<Uge::Texture2D>(handle), nullptr);
 	EXPECT_NE(AssetManager::GetAsset<Scene>(handle), nullptr);
@@ -235,7 +235,7 @@ TEST_F(AssetRegistryTest, RegisteringAnAssetStampsItsHandleAndName)
 TEST_F(AssetRegistryTest, LoadedAssetNamesArePrefixedWithTheirType)
 {
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	Manager().ImportAsset(relative, "Level");
+	Manager().GetOrImportAsset(relative, "Level");
 
 	const std::vector<std::string> names = Manager().GetLoadedAssetsNames();
 
@@ -288,7 +288,7 @@ TEST_F(AssetRegistryTest, DeletingAnAssetUnloadsItButKeepsItRegistered)
 {
 	// Unloading keeps the asset registered, so it imports again on next use.
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 
 	Uge::Ref<UgeTests::MockTexture2D> texture = Uge::CreateRef<UgeTests::MockTexture2D>();
 	const AssetHandle textureHandle = Manager().AddMemoryOnlyAsset(texture);
@@ -306,7 +306,7 @@ TEST_F(AssetRegistryTest, DeletingASceneUnloadsItSoTheFileIsReadAgain)
 {
 	// After DeleteAsset, GetAsset reads the saved file instead of the cached scene.
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 	ASSERT_NE(AssetManager::GetAsset<Scene>(handle), nullptr);
 
 	// Save a changed scene over the file, as the editor does.
@@ -326,7 +326,7 @@ TEST_F(AssetRegistryTest, ResolvingAnAssetWhoseFileIsGoneReturnsNull)
 {
 	// A registered asset whose file is gone resolves to null without throwing.
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 	Manager().SerializeAssetRegistry();
 
 	// Reopen, so nothing is cached, then delete the file.
@@ -343,7 +343,7 @@ TEST_F(AssetRegistryTest, ResolvingAnAssetWhoseFileIsGoneReturnsNull)
 TEST_F(AssetRegistryTest, ResolvingAMalformedAssetReturnsNull)
 {
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 	Manager().SerializeAssetRegistry();
 
 	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
@@ -361,10 +361,193 @@ TEST_F(AssetRegistryTest, ResolvingAMalformedAssetReturnsNull)
 TEST_F(AssetRegistryTest, ReleasedAssetsAreReimportedOnNextUse)
 {
 	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
-	const AssetHandle handle = Manager().ImportAsset(relative, "Level");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
 
 	Uge::Ref<Scene> first = AssetManager::GetAsset<Scene>(handle);
 	ASSERT_NE(first, nullptr);
 
 	EXPECT_EQ(AssetManager::GetAsset<Scene>(handle), first);
+}
+
+TEST_F(AssetRegistryTest, AFileIsRegisteredOnceHoweverItsPathIsWritten)
+{
+	WriteScene("Scenes/Level.uge");
+
+	const AssetHandle handle = Manager().GetOrImportAsset("Scenes\\.\\Level.uge");
+	ASSERT_NE((uint64_t)handle, 0ull);
+	EXPECT_EQ(Manager().GetFilePath(handle).native(), L"Scenes/Level.uge");
+
+	// Windows paths ignore case and take either slash.
+	for (const char* spelling : { "Scenes/Level.uge", "scenes/LEVEL.uge", "Scenes\\Level.uge", "./Scenes/Level.uge", "Scenes/../Scenes/Level.uge" })
+	{
+		EXPECT_EQ((uint64_t)Manager().GetOrImportAsset(spelling), (uint64_t)handle) << spelling;
+	}
+
+	EXPECT_EQ(Manager().GetAssetRegistry().size(), 1u);
+}
+
+TEST_F(AssetRegistryTest, AFailedImportReturnsZeroAndRegistersNothing)
+{
+	EXPECT_EQ((uint64_t)Manager().GetOrImportAsset("Scenes/DoesNotExist.uge"), 0ull);
+	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
+}
+
+TEST_F(AssetRegistryTest, AnImportWritesTheRegistryFile)
+{
+	// Reading the new project's empty registry file again doesn't stop it being written.
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+
+	const AssetHandle handle = Manager().GetOrImportAsset(WriteScene("Scenes/Level.uge"));
+
+	// No SerializeAssetRegistry() call.
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+	EXPECT_TRUE(Manager().IsAssetHandleValid(handle));
+}
+
+TEST_F(AssetRegistryTest, AFailedRegistryWriteKeepsTheOldFileAndIsRetried)
+{
+	const AssetHandle first = Manager().GetOrImportAsset(WriteScene("Scenes/First.uge"));
+
+	const std::filesystem::path registryPath = Project::GetAssetRegistryPath();
+	const std::string before = ReadText(registryPath);
+
+	AssetHandle second;
+	{
+		// An open std::ifstream doesn't share delete access, so the rename fails.
+		std::ifstream lock(registryPath);
+		second = Manager().GetOrImportAsset(WriteScene("Scenes/Second.uge"));
+		ASSERT_NE((uint64_t)second, 0ull);
+	}
+
+	EXPECT_EQ(ReadText(registryPath), before);
+	std::filesystem::path tempPath = registryPath;
+	tempPath += ".tmp";
+	EXPECT_FALSE(std::filesystem::exists(tempPath));
+
+	// The next write includes the entry the failed one missed.
+	const AssetHandle third = Manager().GetOrImportAsset(WriteScene("Scenes/Third.uge"));
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+	EXPECT_TRUE(Manager().IsAssetHandleValid(first));
+	EXPECT_TRUE(Manager().IsAssetHandleValid(second));
+	EXPECT_TRUE(Manager().IsAssetHandleValid(third));
+}
+
+TEST_F(AssetRegistryTest, AnUnreadableRegistryIsNotWrittenOver)
+{
+	const std::filesystem::path registryPath = Project::GetAssetRegistryPath();
+	const std::string broken = "AssetRegistry: [unterminated\n";
+	WriteText(registryPath, broken);
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
+
+	// Importing still works, but the file keeps its contents, so it can be fixed by hand.
+	EXPECT_NE((uint64_t)Manager().GetOrImportAsset(WriteScene("Scenes/Level.uge")), 0ull);
+	EXPECT_FALSE(Manager().SerializeAssetRegistry());
+	EXPECT_EQ(ReadText(registryPath), broken);
+}
+
+TEST_F(AssetRegistryTest, AnEntryThatCantBeReadLeavesTheRegistryEmpty)
+{
+	WriteScene("Scenes/Level.uge");
+
+	const std::filesystem::path registryPath = Project::GetAssetRegistryPath();
+	const std::string registry =
+		"AssetRegistry:\n"
+		"  - Handle: 1001\n"
+		"    FilePath: Scenes/Level.uge\n"
+		"    Type: AssetType::Scene\n"
+		"  - Handle: not-a-number\n"
+		"    FilePath: Scenes/Other.uge\n"
+		"    Type: AssetType::Scene\n";
+	WriteText(registryPath, registry);
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+
+	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
+	EXPECT_FALSE(Manager().SerializeAssetRegistry());
+	EXPECT_EQ(ReadText(registryPath), registry);
+}
+
+TEST_F(AssetRegistryTest, APathRegisteredTwiceResolvesToItsFirstEntry)
+{
+	WriteScene("Scenes/Level.uge");
+
+	WriteText(Project::GetAssetRegistryPath(),
+		"AssetRegistry:\n"
+		"  - Handle: 2002\n"
+		"    FilePath: Scenes/Level.uge\n"
+		"    Type: AssetType::Scene\n"
+		"  - Handle: 1001\n"
+		"    FilePath: scenes/level.uge\n"
+		"    Type: AssetType::Scene\n");
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+
+	// Scenes may refer to either handle.
+	EXPECT_TRUE(Manager().IsAssetHandleValid(AssetHandle(2002)));
+	EXPECT_TRUE(Manager().IsAssetHandleValid(AssetHandle(1001)));
+
+	EXPECT_EQ((uint64_t)Manager().GetOrImportAsset("Scenes/Level.uge"), 2002ull);
+	EXPECT_EQ(Manager().GetAssetRegistry().size(), 2u);
+}
+
+TEST_F(AssetRegistryTest, AnEntryWhoseFileIsMissingIsMarkedUntilItImportsAgain)
+{
+	const std::filesystem::path present = WriteScene("Scenes/Present.uge");
+	const std::filesystem::path gone = WriteScene("Scenes/Gone.uge");
+	const AssetHandle presentHandle = Manager().GetOrImportAsset(present);
+	const AssetHandle goneHandle = Manager().GetOrImportAsset(gone);
+	EXPECT_FALSE(Manager().GetMetadata(goneHandle).Missing);
+
+	ASSERT_TRUE(std::filesystem::remove(Project::GetAssetFileSystemPath(gone)));
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+
+	EXPECT_FALSE(Manager().GetMetadata(presentHandle).Missing);
+	EXPECT_TRUE(Manager().GetMetadata(goneHandle).Missing);
+
+	// A file put back clears the mark when the asset is used.
+	WriteScene(gone);
+	EXPECT_NE(AssetManager::GetAsset<Scene>(goneHandle), nullptr);
+	EXPECT_FALSE(Manager().GetMetadata(goneHandle).Missing);
+}
+
+TEST_F(AssetRegistryTest, UnregisteringRemovesTheEntryFromTheFile)
+{
+	const std::filesystem::path relative = WriteScene("Scenes/Level.uge");
+	const AssetHandle handle = Manager().GetOrImportAsset(relative);
+
+	EXPECT_TRUE(Manager().UnregisterAsset(handle));
+	EXPECT_FALSE(Manager().IsAssetHandleValid(handle));
+	EXPECT_FALSE(Manager().IsAssetLoaded(handle));
+	EXPECT_FALSE(Manager().UnregisterAsset(handle));
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+	EXPECT_FALSE(Manager().IsAssetHandleValid(handle));
+
+	// The file can be registered again, under a new handle.
+	const AssetHandle again = Manager().GetOrImportAsset(relative);
+	EXPECT_NE((uint64_t)again, 0ull);
+	EXPECT_NE((uint64_t)again, (uint64_t)handle);
+}
+
+TEST_F(AssetRegistryTest, UnregisteringOneOfTwoEntriesForAPathLeavesTheOther)
+{
+	WriteScene("Scenes/Level.uge");
+
+	WriteText(Project::GetAssetRegistryPath(),
+		"AssetRegistry:\n"
+		"  - Handle: 2002\n"
+		"    FilePath: Scenes/Level.uge\n"
+		"    Type: AssetType::Scene\n"
+		"  - Handle: 1001\n"
+		"    FilePath: Scenes/Level.uge\n"
+		"    Type: AssetType::Scene\n");
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+	ASSERT_TRUE(Manager().UnregisterAsset(AssetHandle(2002)));
+
+	EXPECT_EQ((uint64_t)Manager().GetOrImportAsset("Scenes/Level.uge"), 1001ull);
+	EXPECT_EQ(Manager().GetAssetRegistry().size(), 1u);
 }

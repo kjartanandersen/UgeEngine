@@ -1,6 +1,7 @@
 #include <ugpch.h>
 #include "SceneSerializer.h"
 
+#include "Uge/Core/FileSystem.h"
 #include "Uge/Core/Utf8.h"
 #include "Uge/Scene/Entity.h"
 #include "Uge/Scene/Components.h"
@@ -580,27 +581,10 @@ namespace Uge
 			return false;
 		}
 
-		// Written beside the scene, then renamed over it, so a failed save leaves the old file.
-		std::filesystem::path tempPath = filepath;
-		tempPath += ".tmp";
-
-		std::ofstream fout(tempPath);
-		fout << out.c_str();
-		fout.close();
-
-		std::error_code error;
-		if (fout.fail())
+		std::string error;
+		if (!FileSystem::WriteTextFile(filepath, out.c_str(), &error))
 		{
-			UG_CORE_ERROR("Failed to save scene '{0}': couldn't write '{1}'", filepath.string(), tempPath.string());
-			std::filesystem::remove(tempPath, error);
-			return false;
-		}
-
-		std::filesystem::rename(tempPath, filepath, error);
-		if (error)
-		{
-			UG_CORE_ERROR("Failed to save scene '{0}': {1}", filepath.string(), error.message());
-			std::filesystem::remove(tempPath, error);
+			UG_CORE_ERROR("Failed to save scene '{0}': {1}", filepath.string(), error);
 			return false;
 		}
 

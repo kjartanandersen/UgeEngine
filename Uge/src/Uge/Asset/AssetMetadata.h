@@ -24,6 +24,13 @@ namespace Uge
 		std::filesystem::path FilePath; ///< Path relative to the project's asset directory.
 
 		/**
+		 * @brief The file didn't exist when the registry was read.
+		 *
+		 * Cleared when the asset is imported again. Not saved in the registry file.
+		 */
+		bool Missing = false;
+
+		/**
 		 * @brief Whether the entry is set.
 		 * @return `true` unless the type is Uge::AssetType::None.
 		 */

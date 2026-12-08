@@ -9,6 +9,8 @@
 #include "AssetManagerBase.h"
 #include "AssetMetadata.h"
 #include <map>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace Uge
@@ -31,6 +33,11 @@ namespace Uge
 	 *
 	 * The registry is saved to Uge::Project::GetAssetRegistryPath(). Memory-only assets
 	 * are never written to it.
+	 *
+	 * The file is written when an import that registered something returns. A model's
+	 * textures are registered by imports nested inside the model's, so a model and all its
+	 * textures cost one write. A registry file that couldn't be read when the project opened
+	 * is never written over.
 	 */
 	class EditorAssetManager : public AssetManagerBase
 	{
@@ -73,23 +80,26 @@ namespace Uge
 		virtual AssetType GetAssetType(AssetHandle handle) const override;
 
 		/**
-		 * @brief Registers a file and imports it.
-		 * @param filepath Path relative to the asset directory.
-		 * @param name Display name.
-		 * @return A new handle. The asset is registered only if the import succeeds.
-		 *
-		 * Asserts on an unknown file extension. Each call creates a new handle, even for a
-		 * file that is already registered.
-		 */
-		AssetHandle ImportAsset(const std::filesystem::path& filepath, const std::string& name = "");
-
-		/**
 		 * @brief Returns the handle registered for a file, importing the file if there is none.
 		 * @param filepath Path relative to the asset directory.
 		 * @param name Display name, used only for a new import.
-		 * @return The handle.
+		 * @return The handle, or `0` if the file wasn't registered and its import failed.
+		 *
+		 * Paths are compared after `.` and `..` are resolved, with either slash, and ignoring
+		 * case, as Windows does. A file is registered only if its import succeeds. Asserts on
+		 * an unknown file extension.
 		 */
 		AssetHandle GetOrImportAsset(const std::filesystem::path& filepath, const std::string& name = "");
+
+		/**
+		 * @brief Removes an asset from the registry, unloads it and writes the registry file.
+		 * @param handle Registered asset.
+		 * @return `false` if the handle wasn't registered.
+		 *
+		 * Scenes that refer to the handle are left as they are; they warn about it when they
+		 * open.
+		 */
+		bool UnregisterAsset(AssetHandle handle);
 
 		/**
 		 * @brief Adds an asset that has no file. It is never written to the registry.
@@ -140,13 +150,23 @@ namespace Uge
 
 		/**
 		 * @brief Writes the registry file.
+		 * @return `false` if it wasn't written. The reason is logged.
+		 *
+		 * Writes `<registry>.tmp`, then renames it over the file, so a failed write leaves
+		 * the old file. Refuses to write over a file that DeserializeAssetRegistry() couldn't
+		 * read.
 		 */
-		void SerializeAssetRegistry();
+		bool SerializeAssetRegistry();
 
 		/**
 		 * @brief Reads the registry file.
-		 * @return `false` if the file is missing, unreadable or has no registry. A missing
-		 * file is created empty.
+		 * @return `false` if the file is missing, empty or unreadable. A missing file is
+		 * created empty.
+		 *
+		 * An entry that can't be read makes the whole file unreadable: the registry stays
+		 * empty, and the file is never written over, so it can be fixed by hand. Entries
+		 * whose file doesn't exist are marked AssetMetadata::Missing, and a path registered
+		 * more than once is logged; lookups by path find the first of its entries.
 		 */
 		bool DeserializeAssetRegistry();
 
@@ -187,6 +207,16 @@ namespace Uge
 		void DeleteScene(AssetHandle handle);
 
 	private:
+		class RegistryWriteScope;
+
+		/**
+		 * @brief Registers a file that isn't registered yet, and imports it.
+		 * @param filepath Path relative to the asset directory.
+		 * @param name Display name.
+		 * @return A new handle, or `0` if the import failed.
+		 */
+		AssetHandle ImportAsset(const std::filesystem::path& filepath, const std::string& name);
+
 		/**
 		 * @brief Whether any model in the mesh registry lists an asset as a dependency.
 		 * @param dependency Material or texture.
@@ -200,6 +230,13 @@ namespace Uge
 		MeshAssetRegistry m_meshAssetRegistry;
 		AssetMap  m_loadedAssets;
 		std::unordered_set<AssetHandle> m_failedImports; ///< Handles whose import failed.
+
+		/// Registered handles by path. Keys are normalized, use forward slashes and are lower case.
+		std::unordered_map<std::wstring, AssetHandle> m_pathToHandle;
+
+		uint32_t m_importDepth = 0; ///< Imports in progress, counting nested ones.
+		bool m_registryChanged = false; ///< The registry has changes that aren't in the file.
+		bool m_registryUnreadable = false; ///< The file couldn't be read, so it isn't written over.
 
 
 	};

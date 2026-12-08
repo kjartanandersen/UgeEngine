@@ -89,6 +89,11 @@ namespace Uge
 
 				}
 
+				const Ref<EditorAssetManager>& assetManager = Project::GetActive()->GetEditorAssetManager();
+
+				// Erased after the loop, which iterates the same map.
+				std::filesystem::path itemToRemove;
+
 				for (const auto& [item, treeNodeIndex] : node->Children)
 				{
 
@@ -96,18 +101,35 @@ namespace Uge
 					// item is relative to the current directory, not the asset root.
 					bool isDirectory = std::filesystem::is_directory(m_currentDirectory / itemStr);
 
+					const AssetHandle handle = m_treeNodes[treeNodeIndex].Handle;
+					const bool missing = !isDirectory && assetManager->GetMetadata(handle).Missing;
+
 
 					ImGui::PushID(itemStr.c_str());
 					{
 
 						Ref<Texture2D> icon = isDirectory ? m_directoryIcon : m_fileIcon;
+						const ImVec4 tint = missing ? ImVec4(1.0f, 0.4f, 0.4f, 1.0f) : ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
 						ImGui::PushStyleColor(ImGuiCol_Button, { 0, 0, 0, 0 });
 						{
 							ImGui::ImageButton("CBP_IMG", (ImTextureID)icon->GetRendererID(),
-								{ thumbnailSize, thumbnailSize }, { 0, 1 }, { 1, 0 });
+								{ thumbnailSize, thumbnailSize }, { 0, 1 }, { 1, 0 }, { 0, 0, 0, 0 }, tint);
+
+							if (missing)
+							{
+								ImGui::SetItemTooltip("The file doesn't exist. Right-click to remove it from the registry.");
+							}
 
 							if (ImGui::BeginPopupContextItem())
 							{
+								if (missing && ImGui::MenuItem("Remove from registry"))
+								{
+									if (assetManager->UnregisterAsset(handle))
+									{
+										itemToRemove = item;
+									}
+								}
+
 								if (ImGui::MenuItem("Delete"))
 								{
 									UG_CORE_ASSERT(false, "Not Implemented!");
@@ -117,10 +139,8 @@ namespace Uge
 							}
 
 							// Only files can be dragged; a directory is opened by double-clicking.
-							if (!isDirectory && ImGui::BeginDragDropSource())
+							if (!isDirectory && !missing && ImGui::BeginDragDropSource())
 							{
-								AssetHandle handle = m_treeNodes[treeNodeIndex].Handle;
-
 								ImGui::SetDragDropPayload("CONTENT_BROWSER_ITEM", &handle, sizeof(AssetHandle));
 								ImGui::EndDragDropSource();
 							}
@@ -141,13 +161,27 @@ namespace Uge
 
 
 
-						ImGui::TextWrapped("%s", itemStr.c_str());
+						if (missing)
+						{
+							ImGui::TextWrapped("%s (missing)", itemStr.c_str());
+						}
+						else
+						{
+							ImGui::TextWrapped("%s", itemStr.c_str());
+						}
 
 						ImGui::NextColumn();
 
 					}
 					ImGui::PopID();
 
+				}
+
+				// The node stays in m_treeNodes but can't be reached. A directory it was the
+				// last entry in stays listed.
+				if (!itemToRemove.empty())
+				{
+					node->Children.erase(itemToRemove);
 				}
 
 			}
@@ -173,7 +207,7 @@ namespace Uge
 								{
 									auto relPath = std::filesystem::relative(path, Project::GetAssetDirectory());
 
-									Project::GetActive()->GetEditorAssetManager()->ImportAsset(relPath, filenameString.c_str());
+									Project::GetActive()->GetEditorAssetManager()->GetOrImportAsset(relPath, filenameString);
 									RefreshAssetTree();
 								}
 

@@ -19,7 +19,9 @@ namespace Uge
 	 * @brief Lists the project's registered assets, or every file in the asset directory.
 	 * @ingroup group_editor
 	 *
-	 * An asset can be dragged out; the payload is its Uge::AssetHandle.
+	 * An asset can be dragged out; the payload is its Uge::AssetHandle. An asset whose file
+	 * was missing when the project opened is drawn in red and can't be dragged; its context
+	 * menu removes it from the registry.
 	 */
 	class ContentBrowserPanel
 	{
