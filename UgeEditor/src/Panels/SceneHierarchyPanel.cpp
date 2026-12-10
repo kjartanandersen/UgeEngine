@@ -200,11 +200,14 @@ namespace Uge
 		return changed;
 	}
 
+	// Three drag boxes with X, Y and Z buttons that set resetValue. With minValue below
+	// maxValue, dragged and typed values stay between them.
 	static bool DrawVec3Control(const std::string& label, glm::vec3& values,
-		float resetValue = 0.0f, float columnWidth = 100.0f)
+		float resetValue = 0.0f, float minValue = 0.0f, float maxValue = 0.0f, float columnWidth = 100.0f)
 	{
 
 		ImFont* boldFont = s_boldFont; // null keeps the current font
+		const ImGuiSliderFlags clampFlags = minValue < maxValue ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None;
 
 
 		bool hasChanged = false;
@@ -234,7 +237,7 @@ namespace Uge
 		ImGui::PopFont();
 
 		ImGui::SameLine();
-		if (ImGui::DragFloat("##X", &values.x, dragSpeed, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##X", &values.x, dragSpeed, minValue, maxValue, "%.2f", clampFlags))
 		{
 			hasChanged = true;
 		}
@@ -255,7 +258,7 @@ namespace Uge
 		ImGui::PopFont();
 
 		ImGui::SameLine();
-		if (ImGui::DragFloat("##Y", &values.y, dragSpeed, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##Y", &values.y, dragSpeed, minValue, maxValue, "%.2f", clampFlags))
 		{
 			hasChanged = true;
 		}
@@ -276,7 +279,7 @@ namespace Uge
 		ImGui::PopFont();
 
 		ImGui::SameLine();
-		if (ImGui::DragFloat("##Z", &values.z, dragSpeed, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##Z", &values.z, dragSpeed, minValue, maxValue, "%.2f", clampFlags))
 		{
 			hasChanged = true;
 		}
@@ -289,6 +292,18 @@ namespace Uge
 		ImGui::PopID();
 		return hasChanged;
 
+	}
+
+	// A collider's friction, restitution and density, under a collapsing header. Dragged and
+	// typed values stay within what Jolt accepts.
+	static void DrawPhysicsMaterial(PhysicsMaterial& material)
+	{
+		if (ImGui::CollapsingHeader("Physics Material"))
+		{
+			ImGui::DragFloat("Friction", &material.Friction, 0.01f, 0.0f, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragFloat("Restitution", &material.Restitution, 0.01f, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragFloat("Density", &material.Density, 10.0f, MinColliderDensity, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+		}
 	}
 
 	template<typename T, typename UIFunction>
@@ -1088,17 +1103,10 @@ namespace Uge
 
 				}
 
-				if (DrawVec3Control("HalfExtents", component.HalfExtents))
-				{
+				DrawVec3Control("HalfExtents", component.HalfExtents,
+					BoxColliderComponent().HalfExtents.x, MinColliderSize, FLT_MAX);
 
-				}
-
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 
@@ -1116,14 +1124,9 @@ namespace Uge
 
 				}
 
-				ImGui::DragFloat("Radius", &component.Radius, dragSpeed, dragSpeed);
+				ImGui::DragFloat("Radius", &component.Radius, dragSpeed, MinColliderSize, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 
@@ -1141,15 +1144,11 @@ namespace Uge
 
 				}
 
-				ImGui::DragFloat("Radius", &component.Radius, dragSpeed);
-				ImGui::DragFloat("Half Height", &component.HalfHeight, dragSpeed);
+				ImGui::DragFloat("Radius", &component.Radius, dragSpeed, MinColliderSize, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+				// 0 makes a sphere.
+				ImGui::DragFloat("Half Height", &component.HalfHeight, dragSpeed, 0.0f, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 
@@ -1223,12 +1222,7 @@ namespace Uge
 				ImGui::Checkbox("Is Convex", &component.Convex);
 
 
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 

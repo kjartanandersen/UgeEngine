@@ -52,12 +52,29 @@ namespace Uge
 
 	};
 
+	/**
+	 * @brief The smallest collider radius or half extent, in metres.
+	 *
+	 * Jolt rejects a sphere or capsule radius of 0 or less, and a negative half extent.
+	 * Uge::Scene::OnRuntimeStart raises a smaller value to this one, with a warning.
+	 */
+	constexpr float MinColliderSize = 0.001f;
+
+	/**
+	 * @brief The smallest collider density, in kg/m^3.
+	 *
+	 * A body with a mass of `0` takes its mass from its colliders' volume and density, and
+	 * Jolt needs a positive mass for every body that can move. Uge::Scene::OnRuntimeStart
+	 * raises a smaller value to this one, with a warning.
+	 */
+	constexpr float MinColliderDensity = 0.001f;
+
 	/** @brief A collider's surface properties. */
 	struct PhysicsMaterial
 	{
-		float Friction = 0.2f;    ///< Friction coefficient; `0` is frictionless.
+		float Friction = 0.2f;    ///< Friction coefficient, `0` or more; `0` is frictionless.
 		float Restitution = 0.0f; ///< Bounciness from `0` to `1`.
-		float Density = 1000.0f;  ///< In kg/m^3, for deriving mass from volume.
+		float Density = 1000.0f;  ///< In kg/m^3, for deriving mass from volume; at least Uge::MinColliderDensity.
 	};
 
 	/** @brief A ray hit from Uge::PhysicsScene::CastRay. */

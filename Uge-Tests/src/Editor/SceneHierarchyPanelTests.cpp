@@ -115,6 +115,11 @@ TEST_F(SceneHierarchyPanelTest, RendersEveryComponentInspector)
 	entity.AddComponent<Uge::SkyLightComponent>();
 	entity.AddComponent<Uge::DirectionalLightComponent>();
 	entity.AddComponent<Uge::TextComponent>();
+	entity.AddComponent<Uge::RigidbodyComponent>();
+	entity.AddComponent<Uge::BoxColliderComponent>();
+	entity.AddComponent<Uge::SphereColliderComponent>();
+	entity.AddComponent<Uge::CapsuleColliderComponent>();
+	entity.AddComponent<Uge::MeshColliderComponent>();
 
 	m_panel.SetContext(m_scene);
 	m_panel.SetSelectedEntity(entity);

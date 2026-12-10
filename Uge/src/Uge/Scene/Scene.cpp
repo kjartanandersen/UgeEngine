@@ -11,6 +11,10 @@
 #include "Uge/Physics/Physics.h"
 
 #include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <type_traits>
 
 
@@ -62,6 +66,32 @@ namespace Uge
 		static glm::mat4 SkyboxViewProjection(const glm::mat4& projection, const glm::mat4& view)
 		{
 			return projection * glm::mat4(glm::mat3(view));
+		}
+
+		constexpr float s_maxPhysicsValue = std::numeric_limits<float>::max();
+
+		// Moves a value read from a physics component into [min, max], and warns, naming the
+		// entity, when that changes it. NaN and infinity become the component's default.
+		static void ClampPhysicsValue(float& value, float min, float max, float defaultValue,
+			const std::string& entityTag, const char* component, const char* field)
+		{
+			const float clamped = std::isfinite(value) ? std::clamp(value, min, max) : defaultValue;
+
+			// Also true when value is NaN.
+			if (clamped != value)
+			{
+				UG_CORE_WARN("Scene: entity '{0}' has a {1} {2} of {3}; using {4}.",
+					entityTag, component, field, value, clamped);
+				value = clamped;
+			}
+		}
+
+		static void ClampPhysicsMaterial(PhysicsMaterial& material, const std::string& entityTag, const char* component)
+		{
+			const PhysicsMaterial defaults;
+			ClampPhysicsValue(material.Friction, 0.0f, s_maxPhysicsValue, defaults.Friction, entityTag, component, "Friction");
+			ClampPhysicsValue(material.Restitution, 0.0f, 1.0f, defaults.Restitution, entityTag, component, "Restitution");
+			ClampPhysicsValue(material.Density, MinColliderDensity, s_maxPhysicsValue, defaults.Density, entityTag, component, "Density");
 		}
 	}
 
@@ -508,8 +538,11 @@ namespace Uge
 
 		const TransformComponent& tc = entity.GetComponent<TransformComponent>();
 		RigidbodyComponent& rc = entity.GetComponent<RigidbodyComponent>();
+		const std::string& tag = entity.GetComponent<TagComponent>().Tag;
 		BodyDesc bodyDesc;
 
+		// Hand-edited files and scripts don't go through the editor's limits, so the values
+		// are checked here. The component keeps the value as written.
 		std::vector<ColliderDesc> colliderDescs;
 		colliderDescs.reserve(4);
 
@@ -517,13 +550,19 @@ namespace Uge
 		{
 			const BoxColliderComponent& bc = entity.GetComponent<BoxColliderComponent>();
 
-
 			BoxShapeDesc boxShapeDesc;
 			boxShapeDesc.HalfExtents = bc.HalfExtents;
+			const char* axisNames[] = { "HalfExtents.x", "HalfExtents.y", "HalfExtents.z" };
+			for (int axis = 0; axis < 3; axis++)
+			{
+				ClampPhysicsValue(boxShapeDesc.HalfExtents[axis], MinColliderSize, s_maxPhysicsValue,
+					BoxColliderComponent().HalfExtents[axis], tag, "Box Collider", axisNames[axis]);
+			}
 
 			ColliderDesc colliderDesc;
 			colliderDesc.IsTrigger = bc.IsTrigger;
 			colliderDesc.Material = bc.Material;
+			ClampPhysicsMaterial(colliderDesc.Material, tag, "Box Collider");
 			colliderDesc.Offset = bc.Offset;
 			colliderDesc.Shape = boxShapeDesc;
 
@@ -537,10 +576,13 @@ namespace Uge
 
 			SphereShapeDesc sphereShapeDesc;
 			sphereShapeDesc.Radius = sc.Radius;
+			ClampPhysicsValue(sphereShapeDesc.Radius, MinColliderSize, s_maxPhysicsValue,
+				SphereColliderComponent().Radius, tag, "Sphere Collider", "Radius");
 
 			ColliderDesc colliderDesc;
 			colliderDesc.IsTrigger = sc.IsTrigger;
 			colliderDesc.Material = sc.Material;
+			ClampPhysicsMaterial(colliderDesc.Material, tag, "Sphere Collider");
 			colliderDesc.Offset = sc.Offset;
 			colliderDesc.Shape = sphereShapeDesc;
 
@@ -552,13 +594,19 @@ namespace Uge
 		{
 			const CapsuleColliderComponent& cc = entity.GetComponent<CapsuleColliderComponent>();
 
+			// A half height of 0 is allowed: Jolt makes a sphere.
 			CapsuleShapeDesc capsuleShapeDesc;
 			capsuleShapeDesc.HalfHeight = cc.HalfHeight;
 			capsuleShapeDesc.Radius = cc.Radius;
+			ClampPhysicsValue(capsuleShapeDesc.HalfHeight, 0.0f, s_maxPhysicsValue,
+				CapsuleColliderComponent().HalfHeight, tag, "Capsule Collider", "HalfHeight");
+			ClampPhysicsValue(capsuleShapeDesc.Radius, MinColliderSize, s_maxPhysicsValue,
+				CapsuleColliderComponent().Radius, tag, "Capsule Collider", "Radius");
 
 			ColliderDesc colliderDesc;
 			colliderDesc.IsTrigger = cc.IsTrigger;
 			colliderDesc.Material = cc.Material;
+			ClampPhysicsMaterial(colliderDesc.Material, tag, "Capsule Collider");
 			colliderDesc.Offset = cc.Offset;
 			colliderDesc.Shape = capsuleShapeDesc;
 
@@ -575,14 +623,14 @@ namespace Uge
 
 			if (!Model::BuildCollisionGeometry(mc.Mesh, meshShapeDesc.Vertices, meshShapeDesc.Indices))
 			{
-				UG_CORE_WARN("Scene: entity '{0}' has a mesh collider with no usable geometry; skipped.",
-					entity.GetComponent<TagComponent>().Tag);
+				UG_CORE_WARN("Scene: entity '{0}' has a mesh collider with no usable geometry; skipped.", tag);
 			}
 			else
 			{
 				ColliderDesc colliderDesc;
 				colliderDesc.IsTrigger = mc.IsTrigger;
 				colliderDesc.Material = mc.Material;
+				ClampPhysicsMaterial(colliderDesc.Material, tag, "Mesh Collider");
 				colliderDesc.Offset = mc.Offset;
 				colliderDesc.Shape = std::move(meshShapeDesc);
 
@@ -590,13 +638,19 @@ namespace Uge
 			}
 		}
 
+		const RigidbodyComponent defaults;
+		bodyDesc.Mass			= rc.Mass;
+		bodyDesc.LinearDamping	= rc.LinearDamping;
 		bodyDesc.AngularDamping = rc.AngularDamping;
+		bodyDesc.GravityFactor	= rc.GravityFactor;
+		ClampPhysicsValue(bodyDesc.Mass, 0.0f, s_maxPhysicsValue, defaults.Mass, tag, "Rigidbody", "Mass");
+		ClampPhysicsValue(bodyDesc.LinearDamping, 0.0f, s_maxPhysicsValue, defaults.LinearDamping, tag, "Rigidbody", "LinearDamping");
+		ClampPhysicsValue(bodyDesc.AngularDamping, 0.0f, s_maxPhysicsValue, defaults.AngularDamping, tag, "Rigidbody", "AngularDamping");
+		ClampPhysicsValue(bodyDesc.GravityFactor, -s_maxPhysicsValue, s_maxPhysicsValue, defaults.GravityFactor, tag, "Rigidbody", "GravityFactor");
+
 		bodyDesc.Colliders		= std::move(colliderDescs);
 		bodyDesc.FixedRotation	= rc.FixedRotation;
-		bodyDesc.GravityFactor	= rc.GravityFactor;
 		bodyDesc.Layer			= rc.Layer;
-		bodyDesc.LinearDamping	= rc.LinearDamping;
-		bodyDesc.Mass			= rc.Mass;
 		bodyDesc.Position		= tc.Translation;
 		bodyDesc.Rotation		= tc.Rotation;
 		bodyDesc.Scale			= tc.Scale;

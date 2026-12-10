@@ -11,20 +11,20 @@ namespace Uge
     /** @brief A box, in the body's local axes. */
     struct BoxShapeDesc
     {
-        glm::vec3 HalfExtents = { 0.5f, 0.5f, 0.5f }; ///< Half the size on each axis.
+        glm::vec3 HalfExtents = { 0.5f, 0.5f, 0.5f }; ///< Half the size on each axis; a negative one gives no shape.
     };
 
     /** @brief A sphere. */
     struct SphereShapeDesc
     {
-        float Radius = 0.5f; ///< Radius.
+        float Radius = 0.5f; ///< Radius; `0` or less gives no shape.
     };
 
     /** @brief A capsule along the body's local Y axis. */
     struct CapsuleShapeDesc
     {
-        float Radius = 0.5f;     ///< Cap radius.
-        float HalfHeight = 0.5f; ///< Half the length of the cylinder, without the caps.
+        float Radius = 0.5f;     ///< Cap radius; `0` or less gives no shape.
+        float HalfHeight = 0.5f; ///< Half the length of the cylinder, without the caps; `0` makes a sphere, and less gives no shape.
     };
 
     /** @brief A shape built from triangles. */
@@ -59,7 +59,7 @@ namespace Uge
 
         std::vector<ColliderDesc> Colliders;                ///< At least one; several become a compound shape.
 
-        float Mass = 1.0f;                                  ///< In kg; `0` derives it from volume and density.
+        float Mass = 1.0f;                                  ///< In kg; `0` derives it from volume and density, or uses 1 kg if the shape has no volume.
         float LinearDamping = 0.05f;                        ///< Velocity lost per second.
         float AngularDamping = 0.05f;                       ///< Angular velocity lost per second.
         float GravityFactor = 1.0f;                         ///< Multiplies gravity; `0` makes the body float.

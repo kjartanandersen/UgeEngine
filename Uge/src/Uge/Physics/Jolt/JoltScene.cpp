@@ -279,7 +279,7 @@ namespace Uge
 
         if (error != JPH::EPhysicsUpdateError::None)
         {
-            UG_CORE_WARN(   "Physics: Jolt update reported error flags 0x{0:x} — raise "
+            UG_CORE_WARN(   "Physics: Jolt update reported error flags 0x{0:x}; raise "
                             "MaxBodyPairs / MaxContactConstraints in PhysicsSceneDesc.",
                             (uint32_t)error);
 
@@ -413,11 +413,24 @@ namespace Uge
                 | JPH::EAllowedDOFs::TranslationZ;
         }
 
-        // Mass 0 leaves Jolt to derive it from volume and density.
-        if (desc.Mass > 0.0f && motionType == JPH::EMotionType::Dynamic)
+        // Jolt needs a positive mass for every body that can move, kinematic ones included.
+        // Mass 0 derives it from volume and density, and a shape with no volume (a flat
+        // convex hull, for one) has none to give.
+        if (motionType != JPH::EMotionType::Static)
         {
-            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
-            settings.mMassPropertiesOverride.mMass = desc.Mass;
+            float mass = (desc.Mass > 0.0f && std::isfinite(desc.Mass)) ? desc.Mass : 0.0f;
+            if (mass == 0.0f && !(shape->GetMassProperties().mMass > 0.0f))
+            {
+                UG_CORE_WARN("Physics: the moving body with user data {0} has no volume to derive "
+                    "its mass from; it gets 1 kg.", desc.UserData);
+                mass = 1.0f;
+            }
+
+            if (mass > 0.0f)
+            {
+                settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+                settings.mMassPropertiesOverride.mMass = mass;
+            }
         }
 
         // 4. Create the body and add it.
@@ -429,7 +442,7 @@ namespace Uge
 
         if (bodyID.IsInvalid())
         {
-            UG_CORE_ERROR("Physics: CreateAndAddBody failed — MaxBodies ({0}) may be exhausted.",
+            UG_CORE_ERROR("Physics: CreateAndAddBody failed; MaxBodies ({0}) may be exhausted.",
                 m_maxBodies);
             return {};
         }

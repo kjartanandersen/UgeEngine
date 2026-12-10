@@ -13,6 +13,8 @@
 #include "TestSupport/PhysicsFixture.h"
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 namespace
 {
 
@@ -119,6 +121,46 @@ namespace
 		body.Colliders.push_back(collider);
 
 		EXPECT_FALSE(scene->CreateBody(body).IsValid());
+	}
+
+	// A mass of 0 takes the mass from the shape, and a flat one has none. Jolt asserted on
+	// the zero mass in Debug, and the body's position became NaN in Release.
+	TEST_F(PhysicsTest, AMovingBodyWithNoVolumeGetsAMass)
+	{
+		auto scene = MakeScene();
+
+		Uge::BodyDesc body;
+		body.Mass = 0.0f;
+		Uge::ColliderDesc collider;
+		collider.Shape = Uge::BoxShapeDesc{ glm::vec3(1.0f, 0.0f, 1.0f) };
+		body.Colliders.push_back(collider);
+		const Uge::PhysicsBodyID id = scene->CreateBody(body);
+		ASSERT_TRUE(id.IsValid());
+
+		for (int i = 0; i < 30; i++)
+		{
+			scene->Step(1.0f / 60.0f);
+		}
+
+		glm::vec3 position;
+		glm::quat rotation;
+		scene->GetTransform(id, position, rotation);
+		EXPECT_TRUE(std::isfinite(position.y));
+		EXPECT_LT(position.y, 0.0f);
+	}
+
+	// Jolt needs a positive mass for a kinematic body too, though the simulation doesn't use it.
+	TEST_F(PhysicsTest, AKinematicBodyWithNoVolumeIsCreated)
+	{
+		auto scene = MakeScene();
+
+		Uge::BodyDesc body;
+		body.Type = Uge::BodyType::Kinematic;
+		Uge::ColliderDesc collider;
+		collider.Shape = Uge::BoxShapeDesc{ glm::vec3(1.0f, 0.0f, 1.0f) };
+		body.Colliders.push_back(collider);
+
+		EXPECT_TRUE(scene->CreateBody(body).IsValid());
 	}
 
 

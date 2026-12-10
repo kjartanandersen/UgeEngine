@@ -16,7 +16,9 @@
 #include <gtest/gtest.h>
 
 #include <unordered_set>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <vector>
 
 using Uge::Entity;
@@ -332,6 +334,76 @@ TEST_F(ScenePlayTest, RemovingARigidbodyDuringPlayRemovesItsBody)
 	EXPECT_TRUE(BodiesAtOrigin(scene).empty());
 
 	scene.OnRuntimeStop();
+}
+
+TEST_F(ScenePlayTest, CollidersWithSizesJoltRejectsStillGetBodies)
+{
+	// Jolt rejects a radius of 0 or less and a negative half extent or height, which would
+	// leave each entity without a body.
+	Scene scene;
+	auto addStatic = [&scene](const char* name)
+	{
+		Entity entity = scene.CreateEntity(name);
+		entity.AddComponent<Uge::RigidbodyComponent>().Type = Uge::BodyType::Static;
+		return entity;
+	};
+
+	Entity sphere = addStatic("Sphere");
+	sphere.AddComponent<Uge::SphereColliderComponent>().Radius = -1.0f;
+
+	Uge::CapsuleColliderComponent& capsule = addStatic("Capsule").AddComponent<Uge::CapsuleColliderComponent>();
+	capsule.Radius = 0.0f;
+	capsule.HalfHeight = -1.0f;
+
+	addStatic("Box").AddComponent<Uge::BoxColliderComponent>().HalfExtents =
+		{ 0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN() };
+
+	scene.OnRuntimeStart();
+	EXPECT_EQ(BodiesAtOrigin(scene).size(), 3u);
+	scene.OnRuntimeStop();
+
+	// The component keeps the value as written.
+	EXPECT_EQ(sphere.GetComponent<Uge::SphereColliderComponent>().Radius, -1.0f);
+}
+
+TEST_F(ScenePlayTest, AColliderWithNoDensityStillGivesItsBodyAMass)
+{
+	// A mass of 0 takes the mass from the colliders, and Jolt needs a positive one: with a
+	// density of 0 it asserted in Debug, and the body's position became NaN in Release.
+	Scene scene;
+	Entity box = scene.CreateEntity("Box");
+	box.AddComponent<Uge::RigidbodyComponent>().Mass = 0.0f;
+	box.AddComponent<Uge::BoxColliderComponent>().Material.Density = 0.0f;
+
+	scene.OnRuntimeStart();
+	for (int i = 0; i < 30; i++)
+	{
+		scene.OnUpdateRuntime(Uge::Timestep(1.0f / 60.0f));
+	}
+	scene.OnRuntimeStop();
+
+	const float height = box.GetComponent<Uge::TransformComponent>().Translation.y;
+	EXPECT_TRUE(std::isfinite(height));
+	EXPECT_LT(height, 0.0f);
+}
+
+TEST_F(ScenePlayTest, ANegativeDampingIsTreatedAsNone)
+{
+	// A negative damping speeds the body up every step.
+	Scene scene;
+	Entity box = scene.CreateEntity("Box");
+	box.AddComponent<Uge::RigidbodyComponent>().LinearDamping = -50.0f;
+	box.AddComponent<Uge::BoxColliderComponent>();
+
+	scene.OnRuntimeStart();
+	for (int i = 0; i < 30; i++)
+	{
+		scene.OnUpdateRuntime(Uge::Timestep(1.0f / 60.0f));
+	}
+	scene.OnRuntimeStop();
+
+	// Half a second of free fall is about 1.3 m.
+	EXPECT_GT(box.GetComponent<Uge::TransformComponent>().Translation.y, -2.0f);
 }
 
 namespace
