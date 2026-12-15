@@ -60,7 +60,8 @@ namespace Uge
 		 *
 		 * Ctrl+N, Ctrl+O, Ctrl+S and Ctrl+Shift+S for scenes, Ctrl+P to open a project,
 		 * Ctrl+D to duplicate, Delete, Ctrl+R to reload scripts, and Q, W, E, R and T for the
-		 * gizmo.
+		 * gizmo. During Play, Ctrl+S and Ctrl+Shift+S log a warning and Ctrl+D and Ctrl+R do
+		 * nothing (CanEditScene()).
 		 *
 		 * @param e The key event.
 		 * @return `false`, so the event goes on to other handlers.
@@ -115,6 +116,16 @@ namespace Uge
 		void OnSceneStop();
 		/** @brief Pauses the running scene. Does nothing in Edit mode. */
 		void OnScenePause();
+
+		/**
+		 * @brief Whether the commands that change the edited scene can run.
+		 *
+		 * `false` during Play, which runs on a copy of the scene. Saving, duplicating, the
+		 * gizmo, dropping a mesh into the viewport and reloading scripts are then off. New
+		 * Scene, Open Scene and Open Project stop Play first instead. Deleting an entity still
+		 * works and deletes it from the copy.
+		 */
+		bool CanEditScene() const { return m_sceneState == SceneState::Edit; }
 
 		/**
 		 * @brief Saves a scene.

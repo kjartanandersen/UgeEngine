@@ -378,16 +378,25 @@ namespace Uge
 
 					}
 
-					if (ImGui::MenuItem("Save Scene", "Ctrl+S"))
+					// Disabled during Play, when the scene on screen is a copy that is never saved.
+					if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, CanEditScene()))
 					{
 						SaveScene();
 
 					}
+					if (!CanEditScene())
+					{
+						ImGui::SetItemTooltip("Stop Play to save the scene.");
+					}
 
-					if (ImGui::MenuItem("Save Scene As", "Ctrl+Shift+S"))
+					if (ImGui::MenuItem("Save Scene As", "Ctrl+Shift+S", false, CanEditScene()))
 					{
 						SaveSceneAs();
 
+					}
+					if (!CanEditScene())
+					{
+						ImGui::SetItemTooltip("Stop Play to save the scene.");
 					}
 
 					if (ImGui::MenuItem("Exit"))
@@ -404,9 +413,13 @@ namespace Uge
 				if (ImGui::BeginMenu("Script"))
 				{
 					// During Play, ReloadAssembly only puts the reload off until Play stops.
-					if (ImGui::MenuItem("Reload assembly", "Ctrl+R", false, m_sceneState == SceneState::Edit))
+					if (ImGui::MenuItem("Reload assembly", "Ctrl+R", false, CanEditScene()))
 					{
 						ScriptEngine::ReloadAssembly();
+					}
+					if (!CanEditScene())
+					{
+						ImGui::SetItemTooltip("Stop Play to reload the scripts.");
 					}
 
 					ImGui::EndMenu();
@@ -525,7 +538,7 @@ namespace Uge
 						case Uge::AssetType::Texture2D:
 							break;
 						case Uge::AssetType::Mesh:
-							if (m_sceneState == SceneState::Edit)
+							if (CanEditScene())
 							{
 								AssetMetadata metadata = Project::GetActive()->GetEditorAssetManager()->GetMetadata(handle);
 								
@@ -549,7 +562,7 @@ namespace Uge
 
 				// Gizmos
 				Entity selectedEntity = m_sceneHierarchyPanel.GetSelectedEntity();
-				if (selectedEntity && m_gizmoType != -1 && m_sceneState == SceneState::Edit)
+				if (selectedEntity && m_gizmoType != -1 && CanEditScene())
 				{
 
 					ImGuizmo::SetOrthographic(false);
@@ -798,7 +811,7 @@ namespace Uge
 					if (ctrlPressed)
 					{
 						// Like the menu item, disabled during Play.
-						if (m_sceneState == SceneState::Edit)
+						if (CanEditScene())
 						{
 							ScriptEngine::ReloadAssembly();
 						}
@@ -932,7 +945,8 @@ namespace Uge
 	void EditorLayer::SaveScene()
 	{
 
-		if (m_sceneState != SceneState::Edit)
+		// The menu item is disabled during Play; this catches Ctrl+S.
+		if (!CanEditScene())
 		{
 
 			UG_WARN("Cannot save scene while in play mode.");
@@ -954,7 +968,8 @@ namespace Uge
 	void EditorLayer::SaveSceneAs()
 	{
 
-		if (m_sceneState != SceneState::Edit)
+		// The menu item is disabled during Play; this catches Ctrl+Shift+S.
+		if (!CanEditScene())
 		{
 			UG_WARN("Cannot save scene while in play mode.");
 			return;
@@ -1087,6 +1102,10 @@ namespace Uge
 		m_sceneHierarchyPanel.SetContext(m_activeScene);
 		m_debugPanel.SetContext(m_activeScene);
 
+		// The hovered entity is in the edited scene. The next frame's readback finds one in
+		// the copy; a click before then would select an entity of the wrong scene.
+		m_hoveredEntity = {};
+
 	}
 
 	void EditorLayer::OnSceneStop()
@@ -1106,7 +1125,10 @@ namespace Uge
 
 		m_sceneHierarchyPanel.SetContext(m_activeScene);
 		m_debugPanel.SetContext(m_activeScene);
-	
+
+		// The hovered entity was in the copy, which has just been destroyed.
+		m_hoveredEntity = {};
+
 	}
 
 	void EditorLayer::OnScenePause()
@@ -1130,7 +1152,8 @@ namespace Uge
 	void EditorLayer::OnDuplicateEntry()
 	{
 
-		if (m_sceneState != SceneState::Edit)
+		// The copy would go into the edited scene, which isn't the one on screen during Play.
+		if (!CanEditScene())
 		{
 			return;
 		}
