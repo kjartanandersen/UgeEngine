@@ -4,8 +4,8 @@
  * @ingroup group_scene
  *
  * A new component type also needs an entry in Uge::AllComponents, a
- * Uge::Scene::OnComponentAdded specialization, Uge::SceneSerializer support and UI in
- * Uge::SceneHierarchyPanel.
+ * Uge::Scene::OnComponentAdded specialization, a list of its saved fields in
+ * `SceneSerializer.cpp` (see Uge::SceneSerializer) and UI in Uge::SceneHierarchyPanel.
  */
 
 #pragma once
@@ -377,12 +377,13 @@ namespace Uge
 	};
 
 	/**
-	 * @brief The component types that scene copy and entity duplication copy.
+	 * @brief The component types that scene copy, entity duplication and saving go through.
 	 * @ingroup group_scene
 	 *
 	 * A component type missing here is silently dropped by Uge::Scene::Copy and
-	 * Uge::Scene::DuplicateEntity. Uge::IDComponent and Uge::TagComponent are copied
-	 * separately, so a duplicate gets a new UUID.
+	 * Uge::Scene::DuplicateEntity, and Uge::SceneSerializer doesn't save it.
+	 * Uge::IDComponent and Uge::TagComponent are handled separately, so a duplicate gets a
+	 * new UUID. The order is the order of the components in a saved entity.
 	 */
 	using AllComponents =
 		ComponentGroup<TransformComponent, SpriteRendererComponent,

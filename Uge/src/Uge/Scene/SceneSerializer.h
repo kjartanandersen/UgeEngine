@@ -15,7 +15,10 @@ namespace Uge
 	 * @brief Reads and writes a scene's entities and components as YAML.
 	 * @ingroup group_scene
 	 *
-	 * A component type it doesn't handle is lost on save.
+	 * Saves every type in Uge::AllComponents except Uge::NativeScriptComponent. Each type's
+	 * fields are listed once, in a `SavedFields` specialization in `SceneSerializer.cpp`, and
+	 * the same list is used to write and to read them. A type in Uge::AllComponents without
+	 * one fails to compile.
 	 */
 	class SceneSerializer
 	{
@@ -44,7 +47,10 @@ namespace Uge
 		/**
 		 * @brief Reads a scene, adding its entities to the scene.
 		 * @param filepath The `.uge` file.
-		 * @return `false` if the file is missing or malformed.
+		 * @return `false` if the file is missing or malformed, or a value has the wrong type.
+		 *
+		 * A field whose key is missing keeps its default. A bool that can't be read keeps its
+		 * default too, with a warning.
 		 */
 		bool DeSerialize(const std::filesystem::path& filepath);
 		/**

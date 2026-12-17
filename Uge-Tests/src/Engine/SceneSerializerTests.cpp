@@ -94,7 +94,7 @@ TEST_F(SceneSerializerTest, PreservesTransforms)
 	Uge::TransformComponent& transform = entity.GetComponent<Uge::TransformComponent>();
 	transform.Translation = glm::vec3(1.5f, -2.25f, 3.0f);
 	transform.Rotation = glm::vec3(0.1f, 0.2f, 0.3f);
-	transform.Scale = glm::vec3(2.0f, 0.5f, 1.0f);
+	transform.Scale = glm::vec3(2.0f, 0.5f, 1.5f);
 
 	Uge::Ref<Scene> loaded = RoundTrip();
 
@@ -105,21 +105,27 @@ TEST_F(SceneSerializerTest, PreservesTransforms)
 	EXPECT_NEAR(result.Translation.x, 1.5f, 1e-5f);
 	EXPECT_NEAR(result.Translation.y, -2.25f, 1e-5f);
 	EXPECT_NEAR(result.Translation.z, 3.0f, 1e-5f);
+	EXPECT_NEAR(result.Rotation.x, 0.1f, 1e-5f);
 	EXPECT_NEAR(result.Rotation.y, 0.2f, 1e-5f);
+	EXPECT_NEAR(result.Rotation.z, 0.3f, 1e-5f);
 	EXPECT_NEAR(result.Scale.x, 2.0f, 1e-5f);
 	EXPECT_NEAR(result.Scale.y, 0.5f, 1e-5f);
+	EXPECT_NEAR(result.Scale.z, 1.5f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, PreservesCameraSettings)
 {
 	Entity entity = m_scene->CreateEntity("Camera");
 	Uge::CameraComponent& camera = entity.AddComponent<Uge::CameraComponent>();
-	camera.Primary = true;
+	camera.Primary = false; // The default is true.
 	camera.FixedAspectRatio = true;
 	camera.Cam.SetProjectionType(Uge::SceneCamera::ProjectionType::Perspective);
 	camera.Cam.SetPerspVerticalFOV(70.0f);
 	camera.Cam.SetPerspNearClip(0.25f);
 	camera.Cam.SetPerspFarClip(750.0f);
+	camera.Cam.SetOrthoSize(12.5f);
+	camera.Cam.SetOrthoNearClip(-3.0f);
+	camera.Cam.SetOrthoFarClip(4.5f);
 
 	Uge::Ref<Scene> loaded = RoundTrip();
 
@@ -128,12 +134,15 @@ TEST_F(SceneSerializerTest, PreservesCameraSettings)
 	ASSERT_TRUE(restored.HasComponent<Uge::CameraComponent>());
 
 	const Uge::CameraComponent& result = restored.GetComponent<Uge::CameraComponent>();
-	EXPECT_TRUE(result.Primary);
+	EXPECT_FALSE(result.Primary);
 	EXPECT_TRUE(result.FixedAspectRatio);
 	EXPECT_EQ(result.Cam.GetProjectionType(), Uge::SceneCamera::ProjectionType::Perspective);
 	EXPECT_NEAR(result.Cam.GetPerspVerticalFOV(), 70.0f, 1e-3f);
 	EXPECT_NEAR(result.Cam.GetPerspNearClip(), 0.25f, 1e-5f);
 	EXPECT_NEAR(result.Cam.GetPerspFarClip(), 750.0f, 1e-3f);
+	EXPECT_NEAR(result.Cam.GetOrthoSize(), 12.5f, 1e-5f);
+	EXPECT_NEAR(result.Cam.GetOrthoNearClip(), -3.0f, 1e-5f);
+	EXPECT_NEAR(result.Cam.GetOrthoFarClip(), 4.5f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, PreservesSpriteRenderers)
@@ -197,7 +206,7 @@ TEST_F(SceneSerializerTest, PreservesTextComponents)
 	text.TextString = "Hello, Uge";
 	text.Kerning = 0.5f;
 	text.LineSpacing = 1.25f;
-	text.Color = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+	text.Color = glm::vec4(1.0f, 0.0f, 0.5f, 0.75f);
 
 	Uge::Ref<Scene> loaded = RoundTrip();
 
@@ -209,6 +218,10 @@ TEST_F(SceneSerializerTest, PreservesTextComponents)
 	EXPECT_EQ(result.TextString, "Hello, Uge");
 	EXPECT_NEAR(result.Kerning, 0.5f, 1e-5f);
 	EXPECT_NEAR(result.LineSpacing, 1.25f, 1e-5f);
+	EXPECT_NEAR(result.Color.r, 1.0f, 1e-5f);
+	EXPECT_NEAR(result.Color.g, 0.0f, 1e-5f);
+	EXPECT_NEAR(result.Color.b, 0.5f, 1e-5f);
+	EXPECT_NEAR(result.Color.a, 0.75f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, PreservesEveryEntityInTheScene)
@@ -236,6 +249,47 @@ TEST_F(SceneSerializerTest, ComponentsAreNotAddedToEntitiesThatDidNotHaveThem)
 	EXPECT_FALSE(restored.HasComponent<Uge::CameraComponent>());
 	EXPECT_FALSE(restored.HasComponent<Uge::SpriteRendererComponent>());
 	EXPECT_FALSE(restored.HasComponent<Uge::MeshComponent>());
+}
+
+namespace
+{
+	/** @brief Adds each component type in the group that the entity doesn't have yet. */
+	template<typename... Component>
+	void AddEveryComponent(Uge::ComponentGroup<Component...>, Entity entity)
+	{
+		([&]()
+		{
+			if (!entity.HasComponent<Component>())
+			{
+				entity.AddComponent<Component>();
+			}
+		}(), ...);
+	}
+
+	/** @brief Checks that the entity has each component type in the group but a native script. */
+	template<typename... Component>
+	void ExpectEverySavedComponent(Uge::ComponentGroup<Component...>, Entity entity)
+	{
+		([&]()
+		{
+			// A native script is a C++ type bound in code, which a file can't name.
+			const bool saved = !std::is_same_v<Component, Uge::NativeScriptComponent>;
+			EXPECT_EQ(entity.HasComponent<Component>(), saved) << typeid(Component).name();
+		}(), ...);
+	}
+}
+
+TEST_F(SceneSerializerTest, EveryComponentTypeButNativeScriptIsSaved)
+{
+	Entity entity = m_scene->CreateEntity("Everything");
+	AddEveryComponent(Uge::AllComponents{}, entity);
+
+	Uge::Ref<Scene> loaded = RoundTrip();
+	ASSERT_TRUE(m_deserialized);
+
+	Entity restored = loaded->FindEntityByName("Everything");
+	ASSERT_TRUE(restored);
+	ExpectEverySavedComponent(Uge::AllComponents{}, restored);
 }
 
 TEST_F(SceneSerializerTest, TheSceneIsNamedAfterItsPathRelativeToTheContentRoot)
@@ -525,6 +579,49 @@ TEST_F(SceneSerializerTest, PreservesSkyLights)
 	const Uge::SkyLightComponent& result = restored.GetComponent<Uge::SkyLightComponent>();
 	EXPECT_EQ((uint64_t)result.Environment, 7654321ull);
 	EXPECT_NEAR(result.Intensity, 2.5f, 1e-5f);
+}
+
+TEST_F(SceneSerializerTest, AMissingKeyKeepsTheDefault)
+{
+	// Rotation, Scale, the Camera map, Kerning and Color are all left out.
+	const std::filesystem::path path = m_project.WriteAssetFile("Scenes/Sparse.uge",
+		"Scene: Sparse\n"
+		"Entities:\n"
+		"  - Entity: 11\n"
+		"    TagComponent:\n"
+		"      Tag: Sparse\n"
+		"    TransformComponent:\n"
+		"      Translation: [1, 2, 3]\n"
+		"    CameraComponent:\n"
+		"      FixedAspectRatio: true\n"
+		"    TextComponent:\n"
+		"      TextString: Hi\n");
+
+	Uge::Ref<Scene> loaded = Uge::CreateRef<Scene>();
+	ASSERT_TRUE(SceneSerializer(loaded).DeSerialize(path));
+
+	Entity restored = loaded->FindEntityByName("Sparse");
+	ASSERT_TRUE(restored);
+
+	const Uge::TransformComponent defaultTransform;
+	const Uge::TransformComponent& transform = restored.GetComponent<Uge::TransformComponent>();
+	ExpectSameVector(transform.Translation, { 1.0f, 2.0f, 3.0f });
+	ExpectSameVector(transform.Rotation, defaultTransform.Rotation);
+	ExpectSameVector(transform.Scale, defaultTransform.Scale);
+
+	ASSERT_TRUE(restored.HasComponent<Uge::CameraComponent>());
+	const Uge::SceneCamera defaultCamera;
+	const Uge::CameraComponent& camera = restored.GetComponent<Uge::CameraComponent>();
+	EXPECT_TRUE(camera.FixedAspectRatio);
+	EXPECT_TRUE(camera.Primary);
+	EXPECT_EQ(camera.Cam.GetProjectionType(), defaultCamera.GetProjectionType());
+	EXPECT_NEAR(camera.Cam.GetOrthoSize(), defaultCamera.GetOrthoSize(), 1e-5f);
+
+	ASSERT_TRUE(restored.HasComponent<Uge::TextComponent>());
+	const Uge::TextComponent& text = restored.GetComponent<Uge::TextComponent>();
+	EXPECT_EQ(text.TextString, "Hi");
+	EXPECT_NEAR(text.Kerning, 0.0f, 1e-5f);
+	EXPECT_NEAR(text.Color.a, 1.0f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, AScriptComponentWithNoClassKeepsItsEmptyName)
