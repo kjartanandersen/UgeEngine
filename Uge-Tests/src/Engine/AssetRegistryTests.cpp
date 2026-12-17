@@ -92,6 +92,36 @@ TEST(AssetTypeTest, UnknownNameBecomesNone)
 	EXPECT_EQ(Uge::AssetTypeFromString(""), AssetType::None);
 }
 
+TEST(AssetTypeTest, FileExtensionsAreMatchedIgnoringCase)
+{
+	const std::pair<const char*, AssetType> cases[] = {
+		{ "Textures/a.png", AssetType::Texture2D },
+		{ "Textures/a.PNG", AssetType::Texture2D },
+		{ "Textures/a.Jpg", AssetType::Texture2D },
+		{ "Textures/a.JPEG", AssetType::Texture2D },
+		{ "Textures/a.TGA", AssetType::Texture2D },
+		{ "Models/car.FBX", AssetType::Mesh },
+		{ "Models/car.GLB", AssetType::Mesh },
+		{ "Models/car.Dae", AssetType::Mesh },
+		{ "Scenes/Level.UGE", AssetType::Scene },
+		{ "Sky.HDR", AssetType::Environment },
+	};
+
+	for (const auto& [path, type] : cases)
+	{
+		EXPECT_EQ(Uge::AssetTypeFromExtension(path), type) << path;
+	}
+}
+
+TEST(AssetTypeTest, AnExtensionNoImporterReadsHasNoType)
+{
+	// Only the last extension counts.
+	for (const char* path : { "", "Textures", "notes.txt", "Textures/a.png.bak" })
+	{
+		EXPECT_EQ(Uge::AssetTypeFromExtension(path), AssetType::None) << path;
+	}
+}
+
 TEST_F(AssetRegistryTest, StartsWithAnEmptyRegistry)
 {
 	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
@@ -390,6 +420,24 @@ TEST_F(AssetRegistryTest, AFailedImportReturnsZeroAndRegistersNothing)
 {
 	EXPECT_EQ((uint64_t)Manager().GetOrImportAsset("Scenes/DoesNotExist.uge"), 0ull);
 	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
+}
+
+TEST_F(AssetRegistryTest, AFolderOrAFileNoImporterReadsIsNotRegistered)
+{
+	std::filesystem::create_directories(Project::GetAssetFileSystemPath("Textures"));
+	WriteText(Project::GetAssetFileSystemPath("notes.txt"), "Not an asset");
+
+	EXPECT_EQ((uint64_t)Manager().GetOrImportAsset("Textures"), 0ull);
+	EXPECT_EQ((uint64_t)Manager().GetOrImportAsset("notes.txt"), 0ull);
+	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
+}
+
+TEST_F(AssetRegistryTest, AnUpperCaseExtensionImports)
+{
+	const AssetHandle handle = Manager().GetOrImportAsset(WriteScene("Scenes/Level.UGE"));
+
+	EXPECT_EQ(AssetManager::GetAssetType(handle), AssetType::Scene);
+	EXPECT_NE(AssetManager::GetAsset<Scene>(handle), nullptr);
 }
 
 TEST_F(AssetRegistryTest, AnImportWritesTheRegistryFile)

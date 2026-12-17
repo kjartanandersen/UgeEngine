@@ -47,7 +47,7 @@ namespace Uge
 	static std::filesystem::path SceneAssetPath(const std::string& filepath)
 	{
 		const std::filesystem::path relative = Project::GetRelativePath(filepath);
-		if (relative.empty() || *relative.begin() == ".." || relative.extension() != ".uge")
+		if (relative.empty() || *relative.begin() == ".." || AssetTypeFromExtension(relative) != AssetType::Scene)
 		{
 			return {};
 		}

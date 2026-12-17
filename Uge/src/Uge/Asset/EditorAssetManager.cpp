@@ -66,36 +66,6 @@ namespace Uge
         return key;
     }
 
-    static std::map<std::filesystem::path, AssetType> s_assetExtentionMap = {
-        { ".png",  AssetType::Texture2D },
-        { ".jpg",  AssetType::Texture2D },
-        { ".jpeg", AssetType::Texture2D },
-        { ".JPEG", AssetType::Texture2D },
-
-        { ".uge",  AssetType::Scene     },
-        
-        { ".obj",  AssetType::Mesh      },
-        { ".fbx",  AssetType::Mesh      },
-        { ".gltf", AssetType::Mesh      },
-        { ".glb",  AssetType::Mesh      },
-
-        { ".hdr",  AssetType::Environment }
-    };
-
-    static AssetType GetAssetTypeFromFileExtention(const std::filesystem::path& extention)
-    {
-
-        if (s_assetExtentionMap.find(extention) == s_assetExtentionMap.end())
-        {
-            UG_CORE_WARN("Could not find AssetType for extention: {0}", extention.string());
-            return AssetType::None;
-
-        }
-
-        return s_assetExtentionMap.at(extention);
-
-    }
-
     Ref<Asset> EditorAssetManager::GetAsset(AssetHandle handle) 
     {
 
@@ -194,13 +164,16 @@ namespace Uge
 
     AssetHandle EditorAssetManager::ImportAsset(const std::filesystem::path& filepath, const std::string& name)
     {
-        AssetHandle handle = AssetHandle::Generate();
         AssetMetadata metadata;
+        metadata.Type = AssetTypeFromExtension(filepath);
+        if (metadata.Type == AssetType::None)
+        {
+            UG_CORE_WARN("Not importing '{0}': no importer reads files with its extension", filepath.string());
+            return 0;
+        }
+
+        AssetHandle handle = AssetHandle::Generate();
         metadata.FilePath = NormalizedAssetPath(filepath);
-
-
-        metadata.Type = GetAssetTypeFromFileExtention(filepath.extension());
-        UG_CORE_ASSERT(metadata.Type != AssetType::None);
         Ref<Asset> asset = AssetImporter::ImportAsset(handle, metadata);
 
         if (!asset)

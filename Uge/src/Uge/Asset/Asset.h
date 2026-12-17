@@ -8,6 +8,7 @@
 
 #include <Uge/Core/UUID.h>
 
+#include <filesystem>
 #include <string_view>
 
 
@@ -47,6 +48,17 @@ namespace Uge
 	 * @ingroup group_asset
 	 */
 	AssetType AssetTypeFromString(std::string_view type);
+
+	/**
+	 * @brief The type a file imports as, from its extension.
+	 * @param path The file. Only its extension is read, ignoring case.
+	 * @return The type, or Uge::AssetType::None for an extension no importer reads, or none.
+	 * @ingroup group_asset
+	 *
+	 * Images are `.png`, `.jpg`, `.jpeg`, `.tga`, `.bmp` and `.psd`; models are `.obj`,
+	 * `.fbx`, `.gltf`, `.glb`, `.dae` and `.ply`; scenes are `.uge`; environments are `.hdr`.
+	 */
+	AssetType AssetTypeFromExtension(const std::filesystem::path& path);
 
 	/**
 	 * @brief Base class of every asset.

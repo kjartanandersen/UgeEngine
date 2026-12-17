@@ -1,6 +1,7 @@
 #include <ugpch.h>
 #include "ContentBrowserPanel.h"
 
+#include "Uge/Asset/Asset.h"
 #include "Uge/Project/Project.h"
 
 #include "../EditorIcons.h"
@@ -195,13 +196,16 @@ namespace Uge
 					ImGui::PushID(filenameString.c_str());
 					{
 
-						Ref<Texture2D> icon = directoryEntry.is_directory() ? m_directoryIcon : m_fileIcon;
+						const bool isDirectory = directoryEntry.is_directory();
+						Ref<Texture2D> icon = isDirectory ? m_directoryIcon : m_fileIcon;
 						ImGui::PushStyleColor(ImGuiCol_Button, { 0, 0, 0, 0 });
 						{
 							ImGui::ImageButton("CBP_IMG", (ImTextureID)icon->GetRendererID(),
 								{ thumbnailSize, thumbnailSize }, { 0, 1 }, { 1, 0 });
 
-							if (ImGui::BeginPopupContextItem())
+							// Only a file an importer reads has an Import item.
+							const bool importable = !isDirectory && AssetTypeFromExtension(path) != AssetType::None;
+							if (importable && ImGui::BeginPopupContextItem())
 							{
 								if (ImGui::MenuItem("Import"))
 								{
@@ -219,7 +223,7 @@ namespace Uge
 						if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 						{
 								
-							if (directoryEntry.is_directory())
+							if (isDirectory)
 							{
 								m_currentDirectory /= path.filename();
 							}

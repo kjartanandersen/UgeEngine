@@ -86,8 +86,9 @@ namespace Uge
 		 * @return The handle, or `0` if the file wasn't registered and its import failed.
 		 *
 		 * Paths are compared after `.` and `..` are resolved, with either slash, and ignoring
-		 * case, as Windows does. A file is registered only if its import succeeds. Asserts on
-		 * an unknown file extension.
+		 * case, as Windows does. A file is registered only if its import succeeds. A path
+		 * whose extension Uge::AssetTypeFromExtension doesn't know (usually a folder's, or none)
+		 * returns `0` with a warning.
 		 */
 		AssetHandle GetOrImportAsset(const std::filesystem::path& filepath, const std::string& name = "");
 
