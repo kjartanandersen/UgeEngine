@@ -155,33 +155,7 @@ namespace Uge
 				}
 			}
 
-			// Timed on its own: the readback waits for the GPU to finish the frame.
-			UG_PROFILE_SCOPE("Entity Picking Readback");
-
-			auto [mx, my] = ImGui::GetMousePos();
-			mx -= m_viewportBounds[0].x;
-			my -= m_viewportBounds[0].y;
-			glm::vec2 viewportSize = m_viewportBounds[1] - m_viewportBounds[0];
-			my = viewportSize.y - my;
-
-			int mouseX = (int)mx;
-			int mouseY = (int)my;
-
-			const auto& fbSpec = m_frameBuffer->GetSpecification();
-			if (mouseX >= 0 && mouseY >= 0 && mouseX < (int)fbSpec.Width && mouseY < (int)fbSpec.Height)
-			{
-				int pixelData = m_frameBuffer->ReadPixel(1, mouseX, mouseY);
-				Entity hoveredEntity =
-					pixelData == -1
-					? Entity()
-					: Entity((entt::entity)pixelData, m_activeScene.get());
-
-				m_hoveredEntity = hoveredEntity ? hoveredEntity : Entity();
-			}
-			else
-			{
-				m_hoveredEntity = Entity();
-			}
+			UpdateHoveredEntity();
 
 			OnOverlayRender();
 
@@ -200,6 +174,53 @@ namespace Uge
 		}
 		m_displayFrameBuffer->Unbind();
 
+	}
+
+	void EditorLayer::UpdateHoveredEntity()
+	{
+		UG_PROFILE_SCOPE("Entity Picking");
+
+		auto [mx, my] = ImGui::GetMousePos();
+		mx -= m_viewportBounds[0].x;
+		my -= m_viewportBounds[0].y;
+		glm::vec2 viewportSize = m_viewportBounds[1] - m_viewportBounds[0];
+		my = viewportSize.y - my;
+
+		int mouseX = (int)mx;
+		int mouseY = (int)my;
+
+		const auto& fbSpec = m_frameBuffer->GetSpecification();
+		if (mouseX < 0 || mouseY < 0 || mouseX >= (int)fbSpec.Width || mouseY >= (int)fbSpec.Height)
+		{
+			ClearHoveredEntity();
+			return;
+		}
+
+		// From a request made in an earlier frame. Until one finishes, the last entity stays.
+		int pixelData = -1;
+		if (m_frameBuffer->TryGetPixel(pixelData))
+		{
+			Entity hoveredEntity =
+				pixelData == -1
+				? Entity()
+				: Entity((entt::entity)pixelData, m_activeScene.get());
+
+			// The entity may have been destroyed since the request.
+			m_hoveredEntity = hoveredEntity ? hoveredEntity : Entity();
+		}
+
+		m_frameBuffer->RequestPixel(1, mouseX, mouseY);
+	}
+
+	void EditorLayer::ClearHoveredEntity()
+	{
+		m_hoveredEntity = {};
+
+		// Null while OnAttach() opens the first project.
+		if (m_frameBuffer)
+		{
+			m_frameBuffer->CancelPixelRequests();
+		}
 	}
 
 	void EditorLayer::OnAttach()
@@ -1023,7 +1044,7 @@ namespace Uge
 		m_editorScenePath = std::filesystem::path();
 
 		m_colliderEdgeCache.clear();
-		m_hoveredEntity = {};
+		ClearHoveredEntity();
 
 	}
 
@@ -1084,7 +1105,7 @@ namespace Uge
 		m_editorScenePath = Project::GetActive()->GetEditorAssetManager()->GetFilePath(handle);
 
 		m_colliderEdgeCache.clear();
-		m_hoveredEntity = {};
+		ClearHoveredEntity();
 		WarnAboutUnresolvedAssets(m_editorScene, m_editorScenePath);
 
 	}
@@ -1100,9 +1121,9 @@ namespace Uge
 		m_sceneHierarchyPanel.SetContext(m_activeScene);
 		m_debugPanel.SetContext(m_activeScene);
 
-		// The hovered entity is in the edited scene. The next frame's readback finds one in
-		// the copy; a click before then would select an entity of the wrong scene.
-		m_hoveredEntity = {};
+		// The hovered entity is in the edited scene. A click before the next pixel is read
+		// from the copy would select an entity of the wrong scene.
+		ClearHoveredEntity();
 
 	}
 
@@ -1125,7 +1146,7 @@ namespace Uge
 		m_debugPanel.SetContext(m_activeScene);
 
 		// The hovered entity was in the copy, which has just been destroyed.
-		m_hoveredEntity = {};
+		ClearHoveredEntity();
 
 	}
 

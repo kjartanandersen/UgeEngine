@@ -152,6 +152,8 @@ namespace Uge
 		glDeleteTextures(m_colorAttachments.size(), m_colorAttachments.data());
 		glDeleteTextures(1, &m_depthAttachment);
 
+		CancelPixelRequests();
+		glDeleteBuffers(1, &m_pixelBuffer);
 
 	}
 
@@ -285,18 +287,90 @@ namespace Uge
 
 	}
 
-	int OpenGLFramebuffer::ReadPixel(uint32_t attachmentIndex, int x, int y)
+	void OpenGLFramebuffer::RequestPixel(uint32_t attachmentIndex, int x, int y)
 	{
 
 		UG_CORE_ASSERT(attachmentIndex < m_colorAttachments.size());
-		
+
+		// Dropping the oldest read instead could leave none that ever finishes.
+		const uint32_t slot = m_nextPixelRead;
+		if (m_pixelFences[slot])
+		{
+			return;
+		}
+
+		if (!m_pixelBuffer)
+		{
+			constexpr GLbitfield flags = GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+			constexpr GLsizeiptr size = s_maxPixelReads * sizeof(int);
+
+			glCreateBuffers(1, &m_pixelBuffer);
+			glNamedBufferStorage(m_pixelBuffer, size, nullptr, flags);
+			m_pixelValues = (const int*)glMapNamedBufferRange(m_pixelBuffer, 0, size, flags);
+		}
+
+		// With a pack buffer bound, glReadPixels queues a copy into it and returns at once.
+		// The last argument is then an offset.
 		glReadBuffer(GL_COLOR_ATTACHMENT0 + attachmentIndex);
-		int pixelData;
-		glReadPixels(x, y, 1, 1, GL_RED_INTEGER, GL_INT, &pixelData);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, m_pixelBuffer);
+		glReadPixels(x, y, 1, 1, GL_RED_INTEGER, GL_INT, (void*)(slot * sizeof(int)));
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
-		return pixelData;
+		m_pixelFences[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		m_nextPixelRead = (slot + 1) % s_maxPixelReads;
 
+	}
 
+	bool OpenGLFramebuffer::TryGetPixel(int& outValue)
+	{
+
+		// From the newest read to the oldest. Reads finish in order, so once one has, the
+		// older ones have too.
+		bool found = false;
+		for (uint32_t i = 1; i <= s_maxPixelReads; i++)
+		{
+			const uint32_t slot = (m_nextPixelRead + s_maxPixelReads - i) % s_maxPixelReads;
+			const GLsync fence = (GLsync)m_pixelFences[slot];
+			if (!fence)
+			{
+				continue;
+			}
+
+			if (!found)
+			{
+				// A timeout of 0 only asks. The buffer swap at the end of each frame submits
+				// the fence, so it needs no flush here.
+				const GLenum status = glClientWaitSync(fence, 0, 0);
+				if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)
+				{
+					continue;
+				}
+
+				outValue = m_pixelValues[slot];
+				found = true;
+			}
+
+			glDeleteSync(fence);
+			m_pixelFences[slot] = nullptr;
+		}
+
+		return found;
+
+	}
+
+	void OpenGLFramebuffer::CancelPixelRequests()
+	{
+
+		// A copy that is still queued only writes to the buffer. A later request in the same
+		// slot is queued after it, and has a fence of its own.
+		for (void*& fence : m_pixelFences)
+		{
+			if (fence)
+			{
+				glDeleteSync((GLsync)fence);
+				fence = nullptr;
+			}
+		}
 
 	}
 

@@ -36,7 +36,10 @@ namespace Uge
 		virtual void Unbind() override;
 
 		virtual void Resize(uint32_t width, uint32_t height) override;
-		virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) override;
+
+		virtual void RequestPixel(uint32_t attachmentIndex, int x, int y) override;
+		virtual bool TryGetPixel(int& outValue) override;
+		virtual void CancelPixelRequests() override;
 
 		virtual void ClearAttachment(uint32_t attachmentIndex, int value) override;
 
@@ -58,6 +61,14 @@ namespace Uge
 
 		std::vector<uint32_t> m_colorAttachments;
 		uint32_t m_depthAttachment = 0;
+
+		/// Pixel reads in progress at once. Drivers let the CPU get a few frames ahead of the GPU.
+		static constexpr uint32_t s_maxPixelReads = 3;
+
+		uint32_t m_pixelBuffer = 0; ///< One `int` per read. Created by the first request.
+		const int* m_pixelValues = nullptr; ///< m_pixelBuffer, mapped for as long as it exists.
+		void* m_pixelFences[s_maxPixelReads] = {}; ///< A `GLsync` per read in progress, null for a free slot.
+		uint32_t m_nextPixelRead = 0; ///< The next request's slot, which holds the oldest read if none is free.
 
 
 	};

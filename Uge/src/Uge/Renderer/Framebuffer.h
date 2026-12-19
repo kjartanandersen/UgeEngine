@@ -118,14 +118,27 @@ namespace Uge
 		 * A zero size, or one above the GPU's limit, is ignored with a warning.
 		 */
 		virtual void Resize(uint32_t width ,uint32_t height) = 0;
+
 		/**
-		 * @brief Reads one pixel of an integer attachment. Stalls the GPU.
+		 * @brief Starts reading one pixel of an integer attachment, without waiting for the GPU.
 		 * @param attachmentIndex The attachment.
-		 * @param x Pixel x.
-		 * @param y Pixel y.
-		 * @return The value at the pixel.
+		 * @param x Pixel x, inside the framebuffer.
+		 * @param y Pixel y from the bottom, inside the framebuffer.
+		 *
+		 * The framebuffer must be bound. The value is what has been drawn so far; later draws
+		 * don't change it. TryGetPixel() returns it once the GPU has got that far, usually a
+		 * frame or two later. The request is ignored while three others are in progress.
 		 */
-		virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) = 0;
+		virtual void RequestPixel(uint32_t attachmentIndex, int x, int y) = 0;
+		/**
+		 * @brief Takes the value of the latest finished RequestPixel(), without waiting.
+		 * @param[out] outValue The value at the pixel; unchanged when there is none.
+		 * @return `true` if a request has finished since the last call. Older requests are
+		 * dropped.
+		 */
+		virtual bool TryGetPixel(int& outValue) = 0;
+		/** @brief Drops every request in progress, so TryGetPixel() won't return their values. */
+		virtual void CancelPixelRequests() = 0;
 
 		/**
 		 * @brief A colour attachment's texture.

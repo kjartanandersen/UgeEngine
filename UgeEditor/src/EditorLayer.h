@@ -146,10 +146,26 @@ namespace Uge
 		 * @brief Draws the collider wireframes from the collider components, if View >
 		 * Physics Colliders is on.
 		 *
-		 * Uses the editor camera in Edit mode and the primary camera in Play. Runs after the
-		 * picking readback, so the lines don't affect picking.
+		 * Uses the editor camera in Edit mode and the primary camera in Play. Runs after
+		 * UpdateHoveredEntity(), so the lines don't affect picking.
 		 */
 		void OnOverlayRender();
+
+		/**
+		 * @brief Finds the entity under the cursor from the scene framebuffer's entity IDs.
+		 *
+		 * Asks for the pixel under the cursor and uses the latest one the GPU has finished, so
+		 * the hovered entity is a frame or more behind. Call it with the framebuffer bound.
+		 */
+		void UpdateHoveredEntity();
+
+		/**
+		 * @brief Clears the hovered entity and drops the pixel reads in progress.
+		 *
+		 * Call it whenever another scene becomes active: an entity ID read from the old scene
+		 * can name a different entity in the new one.
+		 */
+		void ClearHoveredEntity();
 
 
 	private:
