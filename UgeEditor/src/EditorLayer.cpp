@@ -1002,7 +1002,6 @@ namespace Uge
 		if (AssetManager::IsAssetHandleValid(handle))
 		{
 			m_editorScenePath = relative; // the same form OpenScene uses
-			m_contentBrowserPanel->RefreshAssetTree();
 		}
 
 	}
@@ -1051,7 +1050,6 @@ namespace Uge
 			return;
 		}
 
-		m_contentBrowserPanel->RefreshAssetTree();
 		OpenScene(handle);
 	}
 

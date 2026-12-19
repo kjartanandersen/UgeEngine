@@ -422,6 +422,23 @@ TEST_F(AssetRegistryTest, AFailedImportReturnsZeroAndRegistersNothing)
 	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
 }
 
+TEST_F(AssetRegistryTest, TheRegistryVersionChangesWhenAnEntryIsAddedOrRemoved)
+{
+	const uint64_t initial = Manager().GetRegistryVersion();
+
+	const AssetHandle handle = Manager().GetOrImportAsset(WriteScene("Scenes/Level.uge"));
+	const uint64_t afterImport = Manager().GetRegistryVersion();
+	EXPECT_NE(afterImport, initial);
+
+	// Finding a registered path, or failing an import, registers nothing.
+	Manager().GetOrImportAsset("Scenes/Level.uge");
+	Manager().GetOrImportAsset("Scenes/DoesNotExist.uge");
+	EXPECT_EQ(Manager().GetRegistryVersion(), afterImport);
+
+	ASSERT_TRUE(Manager().UnregisterAsset(handle));
+	EXPECT_NE(Manager().GetRegistryVersion(), afterImport);
+}
+
 TEST_F(AssetRegistryTest, AFolderOrAFileNoImporterReadsIsNotRegistered)
 {
 	std::filesystem::create_directories(Project::GetAssetFileSystemPath("Textures"));

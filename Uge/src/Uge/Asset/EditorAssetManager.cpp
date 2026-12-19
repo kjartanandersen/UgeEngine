@@ -187,6 +187,7 @@ namespace Uge
         m_pathToHandle[AssetPathKey(metadata.FilePath)] = handle;
         m_assetRegistry[handle] = std::move(metadata);
         m_registryChanged = true;
+        m_registryVersion++;
 
         return handle;
 
@@ -237,6 +238,7 @@ namespace Uge
         }
 
         m_registryChanged = true;
+        m_registryVersion++;
         if (m_importDepth == 0)
         {
             SerializeAssetRegistry();
@@ -440,6 +442,7 @@ namespace Uge
             m_assetRegistry[handle] = std::move(metadata);
         }
 
+        m_registryVersion++;
         m_registryUnreadable = false;
         return true;
 

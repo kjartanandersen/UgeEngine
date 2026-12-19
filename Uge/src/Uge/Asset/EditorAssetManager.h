@@ -150,6 +150,15 @@ namespace Uge
 		const AssetRegistry& GetAssetRegistry() const { return m_assetRegistry; }
 
 		/**
+		 * @brief A number that goes up each time a registry entry is added or removed.
+		 * @return The current value.
+		 *
+		 * The content browser keeps the value it last built its tree from, and rebuilds the
+		 * tree when this differs.
+		 */
+		uint64_t GetRegistryVersion() const { return m_registryVersion; }
+
+		/**
 		 * @brief Writes the registry file.
 		 * @return `false` if it wasn't written. The reason is logged.
 		 *
@@ -238,6 +247,7 @@ namespace Uge
 		uint32_t m_importDepth = 0; ///< Imports in progress, counting nested ones.
 		bool m_registryChanged = false; ///< The registry has changes that aren't in the file.
 		bool m_registryUnreadable = false; ///< The file couldn't be read, so it isn't written over.
+		uint64_t m_registryVersion = 0; ///< Goes up when an entry is added or removed.
 
 
 	};
