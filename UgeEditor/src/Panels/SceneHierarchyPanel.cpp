@@ -200,6 +200,67 @@ namespace Uge
 		return changed;
 	}
 
+	bool DrawAssetSlot(const char* label, AssetHandle& handle, AssetType expected)
+	{
+		std::string name = "None";
+		if (handle != 0)
+		{
+			// An unknown handle has type None.
+			name = AssetManager::GetAssetType(handle) == expected
+				? Project::GetActive()->GetEditorAssetManager()->GetFilePath(handle).filename().u8string()
+				: fmt::format("Missing ({})", (uint64_t)handle);
+		}
+
+		ImVec2 nameSize = ImGui::CalcTextSize(name.c_str());
+		nameSize.x += 20.0f;
+
+		bool changed = false;
+
+		// Keeps the buttons apart from the component's other slots.
+		ImGui::PushID(label);
+
+		// "###" fixes the ID, so a file name can't change it.
+		ImGui::Button((name + "###Slot").c_str(), nameSize);
+		if (ImGui::BeginDragDropTarget())
+		{
+			const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM");
+			if (payload && payload->DataSize == sizeof(AssetHandle))
+			{
+				const AssetHandle dropped = *(const AssetHandle*)payload->Data;
+				const AssetType type = AssetManager::GetAssetType(dropped);
+				if (type != expected)
+				{
+					UG_WARN("The {0} slot takes an asset of type {1}, not {2}.", label,
+						AssetTypeToString(expected), AssetTypeToString(type));
+				}
+				else if (dropped != handle)
+				{
+					handle = dropped;
+					changed = true;
+				}
+			}
+			ImGui::EndDragDropTarget();
+		}
+
+		if (handle != 0)
+		{
+			ImGui::SameLine();
+
+			const float buttonSize = ImGui::GetFrameHeight();
+			if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
+			{
+				handle = 0;
+				changed = true;
+			}
+		}
+
+		ImGui::SameLine();
+		ImGui::TextUnformatted(label);
+
+		ImGui::PopID();
+		return changed;
+	}
+
 	// Three drag boxes with X, Y and Z buttons that set resetValue. With minValue below
 	// maxValue, dragged and typed values stay between them.
 	static bool DrawVec3Control(const std::string& label, glm::vec3& values,
@@ -541,20 +602,7 @@ namespace Uge
 		if (entity.HasComponent<TagComponent>())
 		{
 
-			auto& tag = entity.GetComponent<TagComponent>().Tag;
-
-
-
-			char buffer[256];
-			memset(buffer ,0, sizeof(buffer));
-			strcpy_s(buffer, sizeof(buffer), tag.c_str());
-
-			if (ImGui::InputText("##Tag", buffer, sizeof(buffer))) 
-			{
-				
-				tag = std::string(buffer);
-
-			}
+			ImGui::InputText("##Tag", &entity.GetComponent<TagComponent>().Tag);
 
 		}
 
@@ -719,18 +767,13 @@ namespace Uge
 
 				bool scriptClassExists = ScriptEngine::EntityClassExists(component.ClassName);
 
-				static char buffer[64];
-				strcpy_s(buffer, sizeof(buffer), component.ClassName.c_str());
-
 				UI::ScopedStyleColor textColor(ImGuiCol_Text, ImVec4(0.9f, 0.2f, 0.3f, 1.0f), !scriptClassExists);
 
 
-				if (ImGui::InputText("Class", buffer, sizeof(buffer)))
+				if (ImGui::InputText("Class", &component.ClassName))
 				{
-					component.ClassName = buffer;
-				
+					// scriptClassExists is about the name before the edit.
 					return;
-
 				}
 
 
@@ -813,69 +856,7 @@ namespace Uge
 
 					}
 
-					// Texture
-					
-					std::string label = "None";
-					bool isTextureValid = false;
-					if (component.Texture != 0)
-					{
-						if (AssetManager::IsAssetHandleValid(component.Texture) && AssetManager::GetAssetType(component.Texture) == AssetType::Texture2D)
-						{
-							const auto& metadata = Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Texture);
-							label = metadata.FilePath.filename().string();
-							isTextureValid = true;
-						}
-						else
-						{
-							label = fmt::format("Missing ({})", (uint64_t)component.Texture);
-						}
-					}
-
-					ImVec2 BtnLabelSize = ImGui::CalcTextSize(label.c_str());
-					BtnLabelSize.x += 20.0f;
-					float btnLabelWidth = glm::max<float>(100.0f, BtnLabelSize.x);
-
-
-					ImGui::Button(label.c_str(), BtnLabelSize);
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-						{
-
-							AssetHandle handle = *(AssetHandle*)payload->Data;
-
-							// TODO: validate
-							if (AssetManager::GetAssetType(handle) == AssetType::Texture2D)
-							{
-								component.Texture = handle;
-
-							}
-							else
-							{
-								UG_CORE_WARN("Wrong Asset Type!");
-							}
-
-							
-						}
-						ImGui::EndDragDropTarget();
-
-					}
-					if (isTextureValid)
-					{
-
-						ImGui::SameLine();
-
-						ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-						float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-						if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-						{
-							component.Texture = 0;
-						}
-					}
-
-
-					ImGui::SameLine();
-					ImGui::Text("Texture");
+					DrawAssetSlot("Texture", component.Texture, AssetType::Texture2D);
 
 					ImGui::DragFloat("Tiling Factor", &component.TilingFactor, 0.1f, 0.0f, 100.0f);
 				});
@@ -886,67 +867,13 @@ namespace Uge
 
 			DrawComponent<MeshComponent>("Mesh", entity, true, [scene = m_context](auto& component)
 				{
-					std::string label = "None";
-					bool isMeshValid = false;
-					if (component.Mesh != 0)
+					const AssetHandle previous = component.Mesh;
+					if (DrawAssetSlot("Mesh", component.Mesh, AssetType::Mesh))
 					{
-						if (AssetManager::IsAssetHandleValid(component.Mesh) && AssetManager::GetAssetType(component.Mesh) == AssetType::Mesh)
-						{
-							const auto& metadata = Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Mesh);
-							label = metadata.FilePath.filename().string();
-							isMeshValid = true;
-						}
-						else
-						{
-							label = fmt::format("Missing ({})", (uint64_t)component.Mesh);
-						}
+						scene->ReleaseMeshIfUnused(previous);
 					}
 
-					ImVec2 BtnLabelSize = ImGui::CalcTextSize(label.c_str());
-					BtnLabelSize.x += 20.0f;
-
-					ImGui::Button(label.c_str(), BtnLabelSize);
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-						{
-							AssetHandle handle = *(AssetHandle*)payload->Data;
-
-							if (AssetManager::GetAssetType(handle) == AssetType::Mesh)
-							{
-								// The previous model is released if nothing else uses it.
-								AssetHandle previous = component.Mesh;
-								component.Mesh = handle;
-								if (previous != handle)
-								{
-									scene->ReleaseMeshIfUnused(previous);
-								}
-							}
-							else
-							{
-								UG_CORE_WARN("Wrong Asset Type!");
-							}
-						}
-						ImGui::EndDragDropTarget();
-					}
-
-					if (isMeshValid)
-					{
-						ImGui::SameLine();
-
-						ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-						float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-						if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-						{
-							AssetHandle mesh = component.Mesh;
-							component.Mesh = 0;
-							scene->ReleaseMeshIfUnused(mesh);
-						}
-					}
-
-					ImGui::SameLine();
-					ImGui::Text("Mesh");
-
+					const bool isMeshValid = AssetManager::GetAssetType(component.Mesh) == AssetType::Mesh;
 					ImGui::Text("Status: %s", isMeshValid ? "Loaded" : "No model");
 				});
 
@@ -956,63 +883,11 @@ namespace Uge
 
 			DrawComponent<SkyLightComponent>("Sky Light", entity, true, [](auto& component)
 				{
-					std::string label = "None";
-					bool isEnvironmentValid = false;
-					if (component.Environment != 0)
-					{
-						if (AssetManager::IsAssetHandleValid(component.Environment)
-							&& AssetManager::GetAssetType(component.Environment) == AssetType::Environment)
-						{
-							const auto& metadata =
-								Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Environment);
-							label = metadata.FilePath.filename().string();
-							isEnvironmentValid = true;
-						}
-						else
-						{
-							label = fmt::format("Missing ({})", (uint64_t)component.Environment);
-						}
-					}
-
-					ImVec2 btnLabelSize = ImGui::CalcTextSize(label.c_str());
-					btnLabelSize.x += 20.0f;
-
-					ImGui::Button(label.c_str(), btnLabelSize);
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-						{
-							AssetHandle handle = *(AssetHandle*)payload->Data;
-
-							if (AssetManager::GetAssetType(handle) == AssetType::Environment)
-							{
-								component.Environment = handle;
-							}
-							else
-							{
-								UG_CORE_WARN("Wrong Asset Type!");
-							}
-						}
-						ImGui::EndDragDropTarget();
-					}
-
-					if (isEnvironmentValid)
-					{
-						ImGui::SameLine();
-
-						ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-						float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-						if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-						{
-							component.Environment = 0;
-						}
-					}
-
-					ImGui::SameLine();
-					ImGui::Text("Environment");
+					DrawAssetSlot("Environment", component.Environment, AssetType::Environment);
 
 					ImGui::DragFloat("Intensity", &component.Intensity, 0.05f, 0.0f, 20.0f);
 
+					const bool isEnvironmentValid = AssetManager::GetAssetType(component.Environment) == AssetType::Environment;
 					ImGui::Text("Status: %s", isEnvironmentValid ? "Loaded" : "No environment");
 				});
 
@@ -1069,16 +944,14 @@ namespace Uge
 					ImGui::EndCombo();
 				}
 
-				const char* layerStrings[] = { "Static", "Moving" };
-				const char* currentLayer = layerStrings[(int)component.Layer];
-
-				if (ImGui::BeginCombo("Layer", currentLayer))
+				if (ImGui::BeginCombo("Layer", PhysicsLayerToString(component.Layer)))
 				{
 					for (int i = 0; i < (int)PhysicsLayer::Count; i++)
 					{
-						bool selected = currentLayer == layerStrings[i];
-						if (ImGui::Selectable(layerStrings[i], selected))
-							component.Layer = (PhysicsLayer)i;
+						const PhysicsLayer layer = (PhysicsLayer)i;
+						const bool selected = component.Layer == layer;
+						if (ImGui::Selectable(PhysicsLayerToString(layer), selected))
+							component.Layer = layer;
 						if (selected)
 							ImGui::SetItemDefaultFocus();
 					}
@@ -1158,64 +1031,14 @@ namespace Uge
 
 #pragma region MeshColliderComponent
 
-			DrawComponent<MeshColliderComponent>("Mesh Collider", entity, true, [](auto& component)
+			DrawComponent<MeshColliderComponent>("Mesh Collider", entity, true, [scene = m_context](auto& component)
 			{
 
-				std::string label = "None";
-				bool isMeshValid = false;
-				if (component.Mesh != 0)
+				const AssetHandle previous = component.Mesh;
+				if (DrawAssetSlot("Mesh Collider", component.Mesh, AssetType::Mesh))
 				{
-					if (AssetManager::IsAssetHandleValid(component.Mesh)
-						&& AssetManager::GetAssetType(component.Mesh) == AssetType::Mesh)
-					{
-						const auto& metadata =
-							Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Mesh);
-						label = metadata.FilePath.filename().string();
-						isMeshValid = true;
-					}
-					else
-					{
-						
-						label = fmt::format("Missing ({})", (uint64_t)component.Mesh);
-					}
+					scene->ReleaseMeshIfUnused(previous);
 				}
-
-				ImVec2 btnLabelSize = ImGui::CalcTextSize(label.c_str());
-				btnLabelSize.x += 20.0f;
-
-				ImGui::Button(label.c_str(), btnLabelSize);
-				if (ImGui::BeginDragDropTarget())
-				{
-					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-					{
-						AssetHandle handle = *(AssetHandle*)payload->Data;
-
-						if (AssetManager::GetAssetType(handle) == AssetType::Mesh)
-						{
-							component.Mesh = handle;
-						}
-						else
-						{
-							UG_CORE_WARN("Wrong Asset Type!");
-						}
-					}
-					ImGui::EndDragDropTarget();
-				}
-
-				if (isMeshValid)
-				{
-					ImGui::SameLine();
-
-					ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-					float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-					if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-					{
-						component.Mesh = 0;
-					}
-				}
-
-				ImGui::SameLine();
-				ImGui::Text("Mesh Collider");
 
 				DrawVec3Control("Offset", component.Offset);
 

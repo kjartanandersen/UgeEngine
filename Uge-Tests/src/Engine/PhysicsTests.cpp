@@ -208,3 +208,13 @@ namespace
 	}
 
 }
+
+TEST(PhysicsLayerTest, EveryLayerHasAName)
+{
+	EXPECT_STREQ(Uge::PhysicsLayerToString(Uge::PhysicsLayer::Static), "Static");
+	EXPECT_STREQ(Uge::PhysicsLayerToString(Uge::PhysicsLayer::Moving), "Moving");
+
+	// A scene file can hold any number.
+	EXPECT_STREQ(Uge::PhysicsLayerToString(Uge::PhysicsLayer::Count), "Unknown");
+	EXPECT_STREQ(Uge::PhysicsLayerToString((Uge::PhysicsLayer)200), "Unknown");
+}

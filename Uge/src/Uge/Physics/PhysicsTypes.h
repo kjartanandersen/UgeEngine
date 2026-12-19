@@ -3,6 +3,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+
 namespace Uge
 {
 	/**
@@ -25,6 +29,20 @@ namespace Uge
 		Moving = 1, ///< Anything that can move.
 		Count  = 2  ///< Number of layers.
 	};
+
+	/**
+	 * @brief A layer's name, as the editor shows it.
+	 * @param layer The layer.
+	 * @return The name, or `"Unknown"` for a value that isn't a layer, which a scene file can hold.
+	 * @ingroup group_physics
+	 */
+	constexpr const char* PhysicsLayerToString(PhysicsLayer layer)
+	{
+		constexpr const char* names[] = { "Static", "Moving" };
+		static_assert(std::size(names) == (size_t)PhysicsLayer::Count, "Every layer needs a name here, in the enum's order");
+
+		return layer < PhysicsLayer::Count ? names[(size_t)layer] : "Unknown";
+	}
 
 	/** @brief Bit mask of Uge::PhysicsLayer values, for filtering queries. */
 	using PhysicsLayerMask = uint32_t;
