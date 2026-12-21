@@ -333,6 +333,10 @@ TEST_F(ScenePlayTest, RemovingARigidbodyDuringPlayRemovesItsBody)
 	box.RemoveComponent<Uge::RigidbodyComponent>();
 	EXPECT_TRUE(BodiesAtOrigin(scene).empty());
 
+	// The entity no longer has a body to follow.
+	scene.OnUpdateRuntime(Uge::Timestep(1.0f / 60.0f));
+	EXPECT_EQ(box.GetComponent<Uge::TransformComponent>().Translation, glm::vec3(0.0f));
+
 	scene.OnRuntimeStop();
 }
 
@@ -404,6 +408,249 @@ TEST_F(ScenePlayTest, ANegativeDampingIsTreatedAsNone)
 
 	// Half a second of free fall is about 1.3 m.
 	EXPECT_GT(box.GetComponent<Uge::TransformComponent>().Translation.y, -2.0f);
+}
+
+namespace
+{
+
+	constexpr float s_step = 1.0f / 60.0f;
+
+	/** @brief A scene in Play with one body that moves at a constant velocity. */
+	class SceneSteppingTest : public ScenePlayTest
+	{
+	protected:
+		// Starts a scene with no gravity and a box without damping.
+		void StartMovingBox(const glm::vec3& velocity, const glm::vec3& angularVelocity = glm::vec3(0.0f))
+		{
+			m_box = m_scene.CreateEntity("Box");
+			Uge::RigidbodyComponent& body = m_box.AddComponent<Uge::RigidbodyComponent>();
+			body.LinearDamping = 0.0f;
+			body.AngularDamping = 0.0f;
+			m_box.AddComponent<Uge::BoxColliderComponent>();
+
+			m_scene.OnRuntimeStart();
+			m_scene.GetPhysicsScene()->SetGravity(glm::vec3(0.0f));
+			m_scene.GetPhysicsScene()->SetLinearVelocity(body.RuntimeBody, velocity);
+			m_scene.GetPhysicsScene()->SetAngularVelocity(body.RuntimeBody, angularVelocity);
+		}
+
+		// Starts a scene with a kinematic platform, 10 units wide, whose top is at y = 0.
+		void StartPlatform()
+		{
+			m_platform = m_scene.CreateEntity("Platform");
+			Transform(m_platform).Translation = { 0.0f, -0.5f, 0.0f };
+			m_platform.AddComponent<Uge::RigidbodyComponent>().Type = Uge::BodyType::Kinematic;
+			m_platform.AddComponent<Uge::BoxColliderComponent>().HalfExtents = { 5.0f, 0.5f, 5.0f };
+			m_scene.OnRuntimeStart();
+		}
+
+		// A frame in which a script moves the platform. Scripts run after physics.
+		void UpdateAndMovePlatform(float frameTime, const glm::vec3& velocity)
+		{
+			m_scene.OnUpdateRuntime(Uge::Timestep(frameTime));
+			Transform(m_platform).Translation += velocity * frameTime;
+		}
+
+		void Update(float frameTime, int frames = 1)
+		{
+			for (int i = 0; i < frames; i++)
+			{
+				m_scene.OnUpdateRuntime(Uge::Timestep(frameTime));
+			}
+		}
+
+		void TearDown() override
+		{
+			if (m_scene.IsRunning())
+			{
+				m_scene.OnRuntimeStop();
+			}
+			ScenePlayTest::TearDown();
+		}
+
+		static Uge::TransformComponent& Transform(Entity entity) { return entity.GetComponent<Uge::TransformComponent>(); }
+		static Uge::PhysicsBodyID Body(Entity entity) { return entity.GetComponent<Uge::RigidbodyComponent>().RuntimeBody; }
+
+		Scene m_scene;
+		Entity m_box;
+		Entity m_platform;
+	};
+
+}
+
+TEST_F(SceneSteppingTest, TimeLeftOverAfterFourStepsIsKept)
+{
+	StartMovingBox({ 1.0f, 0.0f, 0.0f });
+
+	// Four steps run and half a one is left, which the next frame completes.
+	Update(4.5f * s_step);
+	Update(0.75f * s_step);
+
+	// The entity is one step behind the simulation.
+	EXPECT_NEAR(Transform(m_box).Translation.x, 4.25f * s_step, 1e-3f);
+}
+
+TEST_F(SceneSteppingTest, AHitchDropsTheStepsThatDontFit)
+{
+	StartMovingBox({ 1.0f, 0.0f, 0.0f });
+
+	// 60 steps and a half: four run, and the half is kept.
+	Update(60.5f * s_step);
+	EXPECT_NEAR(Transform(m_box).Translation.x, 3.5f * s_step, 1e-3f);
+
+	// The next frame runs one step, not the dropped ones.
+	Update(s_step);
+	EXPECT_NEAR(Transform(m_box).Translation.x, 4.5f * s_step, 1e-3f);
+}
+
+TEST_F(SceneSteppingTest, ADynamicBodyMovesInEveryFrame)
+{
+	StartMovingBox({ 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f });
+	Update(s_step, 2);
+
+	// Four frames to a step.
+	const float frameTime = s_step / 4.0f;
+	for (int i = 0; i < 40; i++)
+	{
+		const Uge::TransformComponent before = Transform(m_box);
+		Update(frameTime);
+
+		EXPECT_NEAR(Transform(m_box).Translation.x - before.Translation.x, frameTime, 1e-4f) << "frame " << i;
+		EXPECT_NEAR(Transform(m_box).Rotation.y - before.Rotation.y, frameTime, 1e-4f) << "frame " << i;
+	}
+}
+
+TEST_F(SceneSteppingTest, AKinematicBodyMovesAtItsEntitysSpeedAtAnyFrameRate)
+{
+	StartPlatform();
+
+	for (const float framesPerSecond : { 144.0f, 60.0f, 30.0f, 16.0f })
+	{
+		for (int i = 0; i < 60; i++)
+		{
+			UpdateAndMovePlatform(1.0f / framesPerSecond, { 2.0f, 0.0f, 0.0f });
+
+			// The first frames still have the previous frame rate, or the start, in them.
+			if (i >= 10)
+			{
+				EXPECT_NEAR(m_scene.GetPhysicsScene()->GetLinearVelocity(Body(m_platform)).x, 2.0f, 0.01f)
+					<< framesPerSecond << " frames a second, frame " << i;
+			}
+		}
+	}
+
+	// Once the entity stops, the body reaches it and stops too.
+	Update(s_step, 3);
+	glm::vec3 position;
+	glm::quat rotation;
+	m_scene.GetPhysicsScene()->GetTransform(Body(m_platform), position, rotation);
+	EXPECT_NEAR(position.x, Transform(m_platform).Translation.x, 1e-4f);
+	EXPECT_EQ(m_scene.GetPhysicsScene()->GetLinearVelocity(Body(m_platform)), glm::vec3(0.0f));
+}
+
+TEST_F(SceneSteppingTest, AKinematicBodyNeverPassesItsEntityOrMovesBackInUnevenFrames)
+{
+	// Its speed isn't constant here: a script's move reaches physics a frame later, and is
+	// spread over that frame's time.
+	StartPlatform();
+
+	const float frameTimes[] = { 0.004f, 0.021f, 0.009f, 0.038f, 0.1f };
+	float lastPosition = 0.0f;
+	for (int i = 0; i < 60; i++)
+	{
+		UpdateAndMovePlatform(frameTimes[i % std::size(frameTimes)], { 2.0f, 0.0f, 0.0f });
+
+		glm::vec3 position;
+		glm::quat rotation;
+		m_scene.GetPhysicsScene()->GetTransform(Body(m_platform), position, rotation);
+		EXPECT_GE(position.x, lastPosition - 1e-4f) << "frame " << i;
+		EXPECT_LE(position.x, Transform(m_platform).Translation.x + 1e-4f) << "frame " << i;
+		lastPosition = position.x;
+	}
+	EXPECT_GT(lastPosition, 3.0f);
+}
+
+TEST_F(SceneSteppingTest, AKinematicBodyCarriesABodyRestingOnIt)
+{
+	m_box = m_scene.CreateEntity("Box");
+	Transform(m_box).Translation = { 0.0f, 0.5f, 0.0f };
+	m_box.AddComponent<Uge::RigidbodyComponent>();
+	m_box.AddComponent<Uge::BoxColliderComponent>();
+	StartPlatform();
+
+	// Long enough for both bodies to go to sleep; the moving platform has to wake the box.
+	Update(s_step, 120);
+	ASSERT_FALSE(m_scene.GetPhysicsScene()->IsActive(Body(m_box)));
+
+	for (int i = 0; i < 180; i++)
+	{
+		UpdateAndMovePlatform(s_step, { 1.0f, 0.0f, 0.0f });
+	}
+
+	// The platform went 3 units. The box slips until friction has brought it up to speed.
+	EXPECT_GT(Transform(m_box).Translation.x, 2.5f);
+	EXPECT_NEAR(m_scene.GetPhysicsScene()->GetLinearVelocity(Body(m_box)).x, 1.0f, 0.05f);
+	EXPECT_NEAR(Transform(m_box).Translation.y, 0.5f, 0.05f);
+}
+
+TEST_F(SceneSteppingTest, AKinematicBodyTurnsWithItsEntityAndLeavesItsRotationAlone)
+{
+	StartPlatform();
+
+	// More than half a turn about y. Reading the body's rotation back as Euler angles would
+	// give another set of angles for it.
+	Transform(m_platform).Rotation = { 0.0f, 2.0f, 0.0f };
+	Update(s_step, 3);
+	EXPECT_EQ(Transform(m_platform).Rotation, glm::vec3(0.0f, 2.0f, 0.0f));
+
+	glm::vec3 position;
+	glm::quat rotation;
+	m_scene.GetPhysicsScene()->GetTransform(Body(m_platform), position, rotation);
+	EXPECT_NEAR(std::abs(glm::dot(rotation, glm::quat(glm::vec3(0.0f, 2.0f, 0.0f)))), 1.0f, 1e-5f);
+}
+
+TEST_F(SceneSteppingTest, AKinematicBodyGoesToSleepOnceItsEntityIsStill)
+{
+	StartPlatform();
+
+	// A pose whose numbers aren't round, reached by moving, so rounding errors are left.
+	Transform(m_platform).Rotation = { 0.3f, 0.7f, -0.2f };
+	Transform(m_platform).Translation = { 1.37f, -2.91f, 0.73f };
+	Update(s_step, 2);
+	EXPECT_TRUE(m_scene.GetPhysicsScene()->IsActive(Body(m_platform)));
+
+	Update(s_step, 120);
+	EXPECT_FALSE(m_scene.GetPhysicsScene()->IsActive(Body(m_platform)));
+
+	Transform(m_platform).Translation.x += 0.1f;
+	Update(s_step);
+	EXPECT_TRUE(m_scene.GetPhysicsScene()->IsActive(Body(m_platform)));
+}
+
+TEST_F(SceneSteppingTest, AKinematicTriggerStaysAwake)
+{
+	// Awake, it also detects bodies that are asleep.
+	Entity trigger = m_scene.CreateEntity("Trigger");
+	trigger.AddComponent<Uge::RigidbodyComponent>().Type = Uge::BodyType::Kinematic;
+	trigger.AddComponent<Uge::BoxColliderComponent>().IsTrigger = true;
+	m_scene.OnRuntimeStart();
+
+	Update(s_step, 120);
+	EXPECT_TRUE(m_scene.GetPhysicsScene()->IsActive(Body(trigger)));
+}
+
+TEST_F(SceneSteppingTest, PlayCanStartAgainAfterStopping)
+{
+	StartMovingBox({ 1.0f, 0.0f, 0.0f });
+	Update(s_step, 30);
+	m_scene.OnRuntimeStop();
+
+	// The body starts from where the entity is now.
+	const glm::vec3 start = Transform(m_box).Translation;
+	m_scene.OnRuntimeStart();
+	m_scene.GetPhysicsScene()->SetGravity(glm::vec3(0.0f));
+	Update(s_step, 3);
+	EXPECT_EQ(Transform(m_box).Translation, start);
 }
 
 namespace

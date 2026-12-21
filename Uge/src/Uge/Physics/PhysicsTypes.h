@@ -17,7 +17,7 @@ namespace Uge
 	{
 
 		Static		= 0,	///< Never moves.
-		Kinematic	= 1,	///< Moved by code; pushes dynamic bodies and ignores forces.
+		Kinematic	= 1,	///< Follows its entity's transform; pushes dynamic bodies and ignores forces.
 		Dynamic		= 2		///< Moved by the simulation: gravity, forces and collisions.
 
 	};

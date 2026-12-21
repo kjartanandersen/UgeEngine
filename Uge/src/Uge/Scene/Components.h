@@ -306,7 +306,7 @@ namespace Uge
 		float LinearDamping		= 0.05f;                ///< Velocity lost per second.
 		float AngularDamping	= 0.05f;				///< Angular velocity lost per second.
 		float GravityFactor		= 1.0f;					///< Multiplies gravity.
-		bool FixedRotation		= false;				///< Locks rotation.
+		bool FixedRotation		= false;				///< Locks a dynamic body's rotation.
 
 		PhysicsBodyID RuntimeBody;                  ///< The body while playing. Not saved.
 

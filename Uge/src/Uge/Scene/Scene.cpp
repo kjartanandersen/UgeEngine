@@ -25,6 +25,41 @@ namespace Uge
 
 	namespace
 	{
+		constexpr float s_fixedTimeStep = 1.0f / 60.0f;
+		constexpr int s_maxSubSteps = 4;
+
+		struct BodyPose
+		{
+			glm::vec3 Position;
+			glm::quat Rotation;
+		};
+
+		// Both are only on entities with a body, and only during Play. They aren't in
+		// AllComponents, so copies of the scene and scene files leave them out.
+
+		// A dynamic body before and after the last physics step.
+		struct SimulatedPoses
+		{
+			BodyPose Previous;
+			BodyPose Current;
+		};
+
+		// A kinematic body's entity in the last frame.
+		struct KinematicPose
+		{
+			BodyPose LastFrame;
+		};
+
+		BodyPose PoseOf(const TransformComponent& transform)
+		{
+			return { transform.Translation, glm::quat(transform.Rotation) };
+		}
+
+		BodyPose Blend(const BodyPose& from, const BodyPose& to, float t)
+		{
+			return { from.Position + (to.Position - from.Position) * t, glm::slerp(from.Rotation, to.Rotation, t) };
+		}
+
 		// Gives the first sky light's environment to the mesh pass, or clears it when there is
 		// none, since Model keeps it between frames.
 		static void ApplySkyLight(entt::registry& registry)
@@ -336,6 +371,7 @@ namespace Uge
 
 		m_physicsScene.reset();
 		m_physicsAccumulator = 0.0f;
+		m_registry.clear<SimulatedPoses, KinematicPose>();
 
 	}
 
@@ -345,68 +381,7 @@ namespace Uge
 		if (!m_isPaused || m_stepFrames-- > 0)
 		{
 
-			// Physics
-			{
-				UG_PROFILE_SCOPE("Scene Physics");
-
-				constexpr float fixedTimeStep = 1.0f / 60.0f;
-				constexpr int   maxSubSteps = 4;
-
-				// Kinematic bodies are driven by their transform, not by the simulation.
-				{
-					auto view = m_registry.view<TransformComponent, RigidbodyComponent>();
-					for (auto [e, transform, rb] : view.each())
-					{
-						if (rb.Type == BodyType::Kinematic && rb.RuntimeBody.IsValid())
-						{
-							m_physicsScene->SetTransform(rb.RuntimeBody, transform.Translation,
-								glm::quat(transform.Rotation));
-
-						}
-					}
-				}
-
-				m_physicsAccumulator += ts.GetSeconds();
-
-				int steps = 0;
-				while (m_physicsAccumulator >= fixedTimeStep && steps < maxSubSteps)
-				{
-					m_physicsScene->Step(fixedTimeStep);
-					m_physicsAccumulator -= fixedTimeStep;
-					++steps;
-				}
-
-				// After a hitch, drop the backlog rather than run maxSubSteps every frame.
-				if (steps == maxSubSteps)
-				{
-					m_physicsAccumulator = 0.0f;
-
-				}
-
-				// Write simulated transforms back.
-				{
-					auto view = m_registry.view<TransformComponent, RigidbodyComponent>();
-					for (auto [e, transform, rb] : view.each())
-					{
-						if (rb.Type == BodyType::Static || !rb.RuntimeBody.IsValid())
-						{
-							continue;
-
-						}
-
-						glm::vec3 position;
-						glm::quat rotation;
-						m_physicsScene->GetTransform(rb.RuntimeBody, position, rotation);
-
-						transform.Translation = position;
-						transform.Rotation = glm::eulerAngles(rotation);
-					}
-				}
-
-				m_physicsScene->ConsumeContactEvents(m_contactEvents);
-				// TODO: send m_contactEvents to the scripts.
-			}
-
+			UpdatePhysics(ts);
 
 			{
 				UG_PROFILE_SCOPE("Scene Scripts (C#)");
@@ -441,6 +416,71 @@ namespace Uge
 
 		OnRenderUpdateRuntime(ts);
 
+	}
+
+	void Scene::UpdatePhysics(Timestep ts)
+	{
+		UG_PROFILE_SCOPE("Scene Physics");
+
+		const float unsimulatedTime = m_physicsAccumulator;
+		m_physicsAccumulator += ts.GetSeconds();
+
+		int steps = 0;
+		while (m_physicsAccumulator >= s_fixedTimeStep && steps < s_maxSubSteps)
+		{
+			m_physicsAccumulator -= s_fixedTimeStep;
+			++steps;
+		}
+
+		// After a hitch, drop the steps that didn't fit, or every frame after it would run
+		// s_maxSubSteps too. The fraction of a step stays.
+		if (m_physicsAccumulator >= s_fixedTimeStep)
+		{
+			m_physicsAccumulator = std::fmod(m_physicsAccumulator, s_fixedTimeStep);
+		}
+
+		// The frame time, less what a hitch dropped.
+		const float frameTime = steps * s_fixedTimeStep + m_physicsAccumulator - unsimulatedTime;
+
+		auto kinematicBodies = m_registry.view<TransformComponent, RigidbodyComponent, KinematicPose>();
+		auto dynamicBodies = m_registry.view<TransformComponent, RigidbodyComponent, SimulatedPoses>();
+
+		for (int step = 1; step <= steps; ++step)
+		{
+			// How far into the frame this step ends. Each kinematic body moves to where its
+			// entity was at that time, so its speed doesn't depend on the frame rate.
+			const float t = glm::clamp((step * s_fixedTimeStep - unsimulatedTime) / frameTime, 0.0f, 1.0f);
+			for (auto [e, transform, rb, kinematic] : kinematicBodies.each())
+			{
+				const BodyPose target = Blend(kinematic.LastFrame, PoseOf(transform), t);
+				m_physicsScene->MoveKinematic(rb.RuntimeBody, target.Position, target.Rotation, s_fixedTimeStep);
+			}
+
+			m_physicsScene->Step(s_fixedTimeStep);
+
+			for (auto [e, transform, rb, simulated] : dynamicBodies.each())
+			{
+				simulated.Previous = simulated.Current;
+				m_physicsScene->GetTransform(rb.RuntimeBody, simulated.Current.Position, simulated.Current.Rotation);
+			}
+		}
+
+		for (auto [e, transform, rb, kinematic] : kinematicBodies.each())
+		{
+			kinematic.LastFrame = PoseOf(transform);
+		}
+
+		// Blended even when no step ran, so a dynamic body moves in every frame.
+		const float alpha = m_physicsAccumulator / s_fixedTimeStep;
+		for (auto [e, transform, rb, simulated] : dynamicBodies.each())
+		{
+			const BodyPose pose = Blend(simulated.Previous, simulated.Current, alpha);
+			transform.Translation = pose.Position;
+			transform.Rotation = glm::eulerAngles(pose.Rotation);
+		}
+
+		m_physicsScene->ConsumeContactEvents(m_contactEvents);
+		// TODO: send m_contactEvents to the scripts.
 	}
 
 	void Scene::OnRenderUpdateRuntime(Timestep ts)
@@ -658,6 +698,21 @@ namespace Uge
 		bodyDesc.UserData		= entity.GetUUID();
 
 		rc.RuntimeBody =  m_physicsScene->CreateBody(bodyDesc);
+		if (!rc.RuntimeBody.IsValid())
+		{
+			return;
+		}
+
+		// A static body gets neither, so UpdatePhysics doesn't visit it.
+		const BodyPose pose = PoseOf(tc);
+		if (rc.Type == BodyType::Dynamic)
+		{
+			m_registry.emplace_or_replace<SimulatedPoses>(entity, SimulatedPoses{ pose, pose });
+		}
+		else if (rc.Type == BodyType::Kinematic)
+		{
+			m_registry.emplace_or_replace<KinematicPose>(entity, KinematicPose{ pose });
+		}
 
 	}
 
@@ -669,6 +724,7 @@ namespace Uge
 			m_physicsScene->DestroyBody(rigidbody.RuntimeBody);
 			rigidbody.RuntimeBody = {};
 		}
+		registry.remove<SimulatedPoses, KinematicPose>(entity);
 	}
 
 	void Scene::OnScriptDestroyed(entt::registry& registry, entt::entity entity)

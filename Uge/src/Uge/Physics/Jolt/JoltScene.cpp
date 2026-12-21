@@ -406,7 +406,9 @@ namespace Uge
         settings.mGravityFactor = desc.GravityFactor;
         settings.mUserData = desc.UserData;
 
-        if (desc.FixedRotation && motionType != JPH::EMotionType::Static)
+        // Not for a kinematic body: MoveKinematic respects the lock, so the body would stop
+        // turning with its entity.
+        if (desc.FixedRotation && motionType == JPH::EMotionType::Dynamic)
         {
             settings.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX
                 | JPH::EAllowedDOFs::TranslationY
@@ -495,6 +497,47 @@ namespace Uge
 
         JPH::BodyInterface& bodyInterface = m_physicsSystem.GetBodyInterface();
         bodyInterface.SetPositionAndRotation(ToJoltBodyID(body), ToJolt(position), ToJolt(rotation), JPH::EActivation::Activate);
+
+    }
+
+    void JoltScene::MoveKinematic(PhysicsBodyID body, const glm::vec3& position, const glm::quat& rotation, float deltaTime)
+    {
+
+        JPH::BodyInterface& bodyInterface = m_physicsSystem.GetBodyInterface();
+        const JPH::BodyID joltBody = ToJoltBodyID(body);
+
+        // Jolt asserts on a static body here, and would throw a dynamic one at the target.
+        if (deltaTime <= 0.0f || bodyInterface.GetMotionType(joltBody) != JPH::EMotionType::Kinematic)
+        {
+            return;
+        }
+
+        const JPH::Vec3 targetPosition = ToJolt(position);
+        const JPH::Quat targetRotation = ToJolt(rotation);
+
+        JPH::Vec3 currentPosition;
+        JPH::Quat currentRotation;
+        bodyInterface.GetPositionAndRotation(joltBody, currentPosition, currentRotation);
+
+        // Without this, the rounding error left after a move gives a resting body a tiny
+        // velocity, which wakes it on every call. The tolerance is squared: 0.01 mm. A
+        // quaternion and its negative are the same rotation.
+        constexpr float toleranceSq = 1.0e-10f;
+        if (currentPosition.IsClose(targetPosition, toleranceSq) &&
+            (currentRotation.IsClose(targetRotation, toleranceSq) || currentRotation.IsClose(-targetRotation, toleranceSq)))
+        {
+            bodyInterface.SetLinearAndAngularVelocity(joltBody, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+            return;
+        }
+
+        bodyInterface.MoveKinematic(joltBody, targetPosition, targetRotation, deltaTime);
+
+    }
+
+    bool JoltScene::IsActive(PhysicsBodyID body) const
+    {
+
+        return m_physicsSystem.GetBodyInterface().IsActive(ToJoltBodyID(body));
 
     }
 

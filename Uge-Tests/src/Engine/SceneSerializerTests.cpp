@@ -377,6 +377,37 @@ TEST_F(SceneSerializerTest, AMistypedValueFailsTheLoadWithoutThrowing)
 	EXPECT_FALSE(result);
 }
 
+TEST_F(SceneSerializerTest, ANumberOutsideItsEnumKeepsTheDefault)
+{
+	// 257 is Moving if it is cut to the byte that holds a layer.
+	const std::filesystem::path path = m_project.WriteAssetFile("Scenes/BadEnums.uge",
+		"Scene: BadEnums\n"
+		"Entities:\n"
+		"  - Entity: 7\n"
+		"    TagComponent:\n"
+		"      Tag: Box\n"
+		"    CameraComponent:\n"
+		"      Camera:\n"
+		"        ProjectionType: -1\n"
+		"    RigidbodyComponent:\n"
+		"      BodyType: 3\n"
+		"      Layer: 257\n"
+		"      Mass: 5\n");
+
+	Uge::Ref<Scene> loaded = Uge::CreateRef<Scene>();
+	ASSERT_TRUE(SceneSerializer(loaded).DeSerialize(path));
+
+	Entity restored = loaded->FindEntityByName("Box");
+	ASSERT_TRUE(restored);
+	EXPECT_EQ(restored.GetComponent<Uge::CameraComponent>().Cam.GetProjectionType(),
+		Uge::CameraComponent().Cam.GetProjectionType());
+
+	const Uge::RigidbodyComponent& body = restored.GetComponent<Uge::RigidbodyComponent>();
+	EXPECT_EQ(body.Type, Uge::BodyType::Dynamic);
+	EXPECT_EQ(body.Layer, Uge::PhysicsLayer::Moving);
+	EXPECT_EQ(body.Mass, 5.0f);
+}
+
 TEST_F(SceneSerializerTest, AScriptComponentWithAnUnknownClassStillSaves)
 {
 	// The script engine isn't started, so no class is known. The component and class name

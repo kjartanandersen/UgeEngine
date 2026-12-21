@@ -164,6 +164,61 @@ namespace
 	}
 
 
+	// A kinematic body with Fixed Rotation still turns: the lock is for the simulation.
+	TEST_F(PhysicsTest, MoveKinematicReachesThePoseInOneStep)
+	{
+		auto scene = MakeScene();
+
+		Uge::BodyDesc body;
+		body.Type = Uge::BodyType::Kinematic;
+		body.FixedRotation = true;
+		Uge::ColliderDesc collider;
+		collider.Shape = Uge::BoxShapeDesc{ glm::vec3(0.5f) };
+		collider.Offset = { 1.0f, 0.0f, 0.0f };
+		body.Colliders.push_back(collider);
+		const Uge::PhysicsBodyID id = scene->CreateBody(body);
+		ASSERT_TRUE(id.IsValid());
+
+		const glm::vec3 target = { 0.5f, 1.0f, -0.25f };
+		const glm::quat targetRotation(glm::vec3(0.0f, 1.0f, 0.0f));
+		scene->MoveKinematic(id, target, targetRotation, 1.0f / 60.0f);
+		scene->Step(1.0f / 60.0f);
+
+		glm::vec3 position;
+		glm::quat rotation;
+		scene->GetTransform(id, position, rotation);
+		EXPECT_NEAR(glm::distance(position, target), 0.0f, 1e-4f);
+		EXPECT_NEAR(std::abs(glm::dot(rotation, targetRotation)), 1.0f, 1e-5f);
+
+		// Still moving, until it is told to stay.
+		EXPECT_GT(glm::length(scene->GetLinearVelocity(id)), 1.0f);
+		scene->MoveKinematic(id, position, rotation, 1.0f / 60.0f);
+		EXPECT_EQ(scene->GetLinearVelocity(id), glm::vec3(0.0f));
+		EXPECT_EQ(scene->GetAngularVelocity(id), glm::vec3(0.0f));
+	}
+
+	// Jolt asserts on a static body in MoveKinematic, and would give a dynamic one the velocity.
+	TEST_F(PhysicsTest, MoveKinematicIgnoresBodiesThatArentKinematic)
+	{
+		auto scene = MakeScene();
+
+		Uge::BodyDesc body;
+		Uge::ColliderDesc collider;
+		collider.Shape = Uge::BoxShapeDesc{ glm::vec3(0.5f) };
+		body.Colliders.push_back(collider);
+		const Uge::PhysicsBodyID dynamicBody = scene->CreateBody(body);
+		body.Type = Uge::BodyType::Static;
+		body.Position = { 10.0f, 0.0f, 0.0f };
+		const Uge::PhysicsBodyID staticBody = scene->CreateBody(body);
+
+		const glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+		scene->MoveKinematic(dynamicBody, { 0.0f, 5.0f, 0.0f }, rotation, 1.0f / 60.0f);
+		scene->MoveKinematic(staticBody, { 0.0f, 5.0f, 0.0f }, rotation, 1.0f / 60.0f);
+		scene->MoveKinematic({}, { 0.0f, 5.0f, 0.0f }, rotation, 1.0f / 60.0f);
+
+		EXPECT_EQ(scene->GetLinearVelocity(dynamicBody), glm::vec3(0.0f));
+	}
+
 	// Jolt doesn't wake a body resting on one that is removed, so DestroyBody does.
 	TEST_F(PhysicsTest, DestroyingABodyWakesTheBodiesRestingOnIt)
 	{

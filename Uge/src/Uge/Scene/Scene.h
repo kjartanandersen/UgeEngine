@@ -95,6 +95,10 @@ namespace Uge
 		 * @brief Runs one frame of play mode and renders from the primary camera.
 		 * @param ts Frame time.
 		 *
+		 * Physics runs in steps of 1/60 s, at most four a frame, and then the scripts. A
+		 * dynamic body's entity is placed between the last two steps, so it moves in every
+		 * frame, up to one step behind the simulation. A kinematic body follows its entity.
+		 *
 		 * While paused, only stepped frames run. @see Step
 		 */
 		void OnUpdateRuntime(Timestep ts);
@@ -199,6 +203,9 @@ namespace Uge
 
 		void CreatePhysicsBody(Entity entity);
 
+		// Runs the physics steps that are due, and moves the entities of dynamic bodies.
+		void UpdatePhysics(Timestep ts);
+
 		// Connected during Play: destroy the body, script object or native script of a component that is
 		// removed, on its own or with its entity.
 		void OnRigidbodyDestroyed(entt::registry& registry, entt::entity entity);
@@ -218,7 +225,7 @@ namespace Uge
 		int m_stepFrames = 0;
 
 		Scope<PhysicsScene> m_physicsScene;
-		float m_physicsAccumulator = 0.0f;
+		float m_physicsAccumulator = 0.0f; ///< Time not simulated yet, less than one step.
 		std::vector<ContactEvent> m_contactEvents;
 
 

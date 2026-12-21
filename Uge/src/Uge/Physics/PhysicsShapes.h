@@ -63,7 +63,7 @@ namespace Uge
         float LinearDamping = 0.05f;                        ///< Velocity lost per second.
         float AngularDamping = 0.05f;                       ///< Angular velocity lost per second.
         float GravityFactor = 1.0f;                         ///< Multiplies gravity; `0` makes the body float.
-        bool FixedRotation = false;                         ///< Locks rotation.
+        bool FixedRotation = false;                         ///< Locks a dynamic body's rotation.
 
         uint64_t UserData = 0;                              ///< Stored with the body; scenes use the entity UUID.
     };

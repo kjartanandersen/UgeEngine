@@ -369,6 +369,20 @@ namespace Uge
 		template<typename T>
 		struct SavedFields;
 
+		// How many values a saved enum has. They have to start at 0 and have no gaps. An enum
+		// without a specialization fails to compile in FieldReader.
+		template<typename T>
+		struct SavedEnum;
+
+		template<>
+		struct SavedEnum<SceneCamera::ProjectionType> { static constexpr int Count = (int)SceneCamera::ProjectionType::Orthographic + 1; };
+
+		template<>
+		struct SavedEnum<BodyType> { static constexpr int Count = (int)BodyType::Dynamic + 1; };
+
+		template<>
+		struct SavedEnum<PhysicsLayer> { static constexpr int Count = (int)PhysicsLayer::Count; };
+
 		// The base of the specialization for a component type that scene files don't store.
 		struct NotSaved {};
 
@@ -415,8 +429,8 @@ namespace Uge
 
 		// Reads each field it is given from a map node. A field whose key is missing keeps the
 		// value it has, which for a component just added is its default. A value of the wrong
-		// type throws, and the scene fails to load; a bool that can't be read warns instead and
-		// keeps its value.
+		// type throws, and the scene fails to load. A bool that can't be read, or a number that
+		// isn't a value of its enum, warns instead and keeps its value.
 		class FieldReader
 		{
 		public:
@@ -440,7 +454,14 @@ namespace Uge
 				}
 				else if constexpr (std::is_enum_v<T>)
 				{
-					value = (T)node.as<int>();
+					const int number = node.as<int>();
+					if (number < 0 || number >= SavedEnum<T>::Count)
+					{
+						UG_CORE_WARN("SceneSerializer: {0} on '{1}' is {2}, but it goes from 0 to {3}; keeping {4}",
+							key, m_entity.GetName(), number, SavedEnum<T>::Count - 1, (int)value);
+						return;
+					}
+					value = (T)number;
 				}
 				else
 				{

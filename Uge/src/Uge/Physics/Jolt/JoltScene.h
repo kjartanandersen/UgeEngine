@@ -62,6 +62,8 @@ namespace Uge
         virtual uint64_t GetUserData(PhysicsBodyID body) const override;
 
         virtual void SetTransform(PhysicsBodyID body, const glm::vec3& position, const glm::quat& rotation) override;
+        virtual void MoveKinematic(PhysicsBodyID body, const glm::vec3& position, const glm::quat& rotation, float deltaTime) override;
+        virtual bool IsActive(PhysicsBodyID body) const override;
 
         virtual void GetTransform(PhysicsBodyID body, glm::vec3& outPosition, glm::quat& outRotation) const override;
 
