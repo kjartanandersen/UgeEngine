@@ -95,6 +95,9 @@ namespace Uge
 		 * @brief Creates the window for the current platform.
 		 * @param props Title and initial size.
 		 * @return The window.
+		 *
+		 * If the window or its OpenGL 4.5 context can't be created, ends the process through
+		 * Uge::ExitWithError.
 		 */
 		static Scope<Window> Create(const WindowProps& props = WindowProps());
 

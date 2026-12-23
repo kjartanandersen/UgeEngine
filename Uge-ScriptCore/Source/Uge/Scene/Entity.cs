@@ -10,6 +10,10 @@ namespace Uge
     /**
      * @brief A native entity, and the base class of entity scripts.
      * @ingroup group_scripting
+     *
+     * Members that read or change the entity throw an `InvalidOperationException` when it isn't
+     * in the running scene: after it was deleted, or in a script's constructor, which runs
+     * before the engine sets `ID`.
      */
     public class Entity
     {
@@ -49,6 +53,8 @@ namespace Uge
 
         /**
          * @brief Whether the entity has a component.
+         *
+         * Throws an `ArgumentException` if `T` isn't one of the component classes in Uge-ScriptCore.
          * @tparam T The component type.
          * @return `true` if it has one.
          */
@@ -74,7 +80,7 @@ namespace Uge
 
         /**
          * @brief An entity in the scene with a given tag.
-         * @param name The tag.
+         * @param name The tag. Throws an `ArgumentNullException` if it is `null`.
          * @return The entity, or `null` if there is none.
          */
         public Entity FindEntityByName(string name)
@@ -90,7 +96,7 @@ namespace Uge
         /**
          * @brief The entity's script instance, as a `T`.
          * @tparam T The script class.
-         * @return The instance, or `null` if it isn't a `T`.
+         * @return The instance, or `null` if the entity has no script object or it isn't a `T`.
          */
         public T As<T>() where T : Entity, new()
         {

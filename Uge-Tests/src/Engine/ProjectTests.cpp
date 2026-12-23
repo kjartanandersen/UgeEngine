@@ -189,6 +189,49 @@ TEST_F(ProjectTest, LoadingADirectoryReturnsNull)
 	EXPECT_TRUE(Project::GetActive());
 }
 
+// No ANSI code page has all of these characters.
+TEST_F(ProjectTest, AProjectOpensFromAFolderWithAnyName)
+{
+	const std::filesystem::path folder = m_project.Root() / std::filesystem::u8path(u8"Łódź 日本 Café");
+	const std::filesystem::path file = folder / std::filesystem::u8path(u8"Проект.ugproj");
+	std::filesystem::create_directories(folder / "Assets");
+
+	ASSERT_TRUE(Project::SaveActive(file));
+	ASSERT_TRUE(Project::Load(file));
+	EXPECT_EQ(Project::GetProjectDirectory(), folder);
+	EXPECT_TRUE(std::filesystem::exists(Project::GetAssetRegistryPath()));
+
+	// The error message has the path in it.
+	EXPECT_EQ(Project::Load(folder / "missing.ugproj"), nullptr);
+}
+
+TEST_F(ProjectTest, AProjectOpensFromAPathLongerThan260Characters)
+{
+	std::filesystem::path folder = m_project.Root();
+	for (int i = 0; i < 4; i++)
+	{
+		folder /= std::string(80, 'x');
+	}
+
+	std::error_code error;
+	std::filesystem::create_directories(folder / "Assets", error);
+	if (error)
+	{
+		GTEST_SKIP() << "Long paths are turned off in Windows (LongPathsEnabled)";
+	}
+
+	ASSERT_TRUE(Project::SaveActive(folder / "Long.ugproj"));
+	EXPECT_TRUE(Project::Load(folder / "Long.ugproj"));
+}
+
+TEST_F(ProjectTest, APathThatIsNotUtf8FailsWithoutThrowing)
+{
+	const std::filesystem::path path = WriteProjectFile("Latin1.ugproj",
+		"Project:\n  Name: Test\n  AssetDirectory: Caf\xE9\n  ScriptModulePath: Scripts/Test.dll\n");
+
+	EXPECT_EQ(Project::Load(path), nullptr);
+}
+
 TEST_F(ProjectTest, ANewProjectHasNoStartScene)
 {
 	// The fixture saved and loaded the project, so 0 also survives a round trip.

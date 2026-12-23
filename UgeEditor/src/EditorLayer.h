@@ -60,7 +60,8 @@ namespace Uge
 		 *
 		 * Ctrl+N, Ctrl+O, Ctrl+S and Ctrl+Shift+S for scenes, Ctrl+P to open a project,
 		 * Ctrl+D to duplicate, Delete, Ctrl+R to reload scripts, and Q, W, E, R and T for the
-		 * gizmo.
+		 * gizmo. During Play, Ctrl+S and Ctrl+Shift+S log a warning and Ctrl+D and Ctrl+R do
+		 * nothing (CanEditScene()).
 		 *
 		 * @param e The key event.
 		 * @return `false`, so the event goes on to other handlers.
@@ -117,6 +118,16 @@ namespace Uge
 		void OnScenePause();
 
 		/**
+		 * @brief Whether the commands that change the edited scene can run.
+		 *
+		 * `false` during Play, which runs on a copy of the scene. Saving, duplicating, the
+		 * gizmo, dropping a mesh into the viewport and reloading scripts are then off. New
+		 * Scene, Open Scene and Open Project stop Play first instead. Deleting an entity still
+		 * works and deletes it from the copy.
+		 */
+		bool CanEditScene() const { return m_sceneState == SceneState::Edit; }
+
+		/**
 		 * @brief Saves a scene.
 		 * @param scene The scene.
 		 * @param path The `.uge` file.
@@ -135,10 +146,26 @@ namespace Uge
 		 * @brief Draws the collider wireframes from the collider components, if View >
 		 * Physics Colliders is on.
 		 *
-		 * Uses the editor camera in Edit mode and the primary camera in Play. Runs after the
-		 * picking readback, so the lines don't affect picking.
+		 * Uses the editor camera in Edit mode and the primary camera in Play. Runs after
+		 * UpdateHoveredEntity(), so the lines don't affect picking.
 		 */
 		void OnOverlayRender();
+
+		/**
+		 * @brief Finds the entity under the cursor from the scene framebuffer's entity IDs.
+		 *
+		 * Asks for the pixel under the cursor and uses the latest one the GPU has finished, so
+		 * the hovered entity is a frame or more behind. Call it with the framebuffer bound.
+		 */
+		void UpdateHoveredEntity();
+
+		/**
+		 * @brief Clears the hovered entity and drops the pixel reads in progress.
+		 *
+		 * Call it whenever another scene becomes active: an entity ID read from the old scene
+		 * can name a different entity in the new one.
+		 */
+		void ClearHoveredEntity();
 
 
 	private:

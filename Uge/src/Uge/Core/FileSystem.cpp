@@ -54,4 +54,39 @@ namespace Uge
 		return true;
 	}
 
+	bool FileSystem::WriteTextFile(const std::filesystem::path& filepath, std::string_view contents, std::string* error)
+	{
+		std::filesystem::path tempPath = filepath;
+		tempPath += ".tmp";
+
+		std::ofstream out(tempPath);
+		out.write(contents.data(), (std::streamsize)contents.size());
+		out.close();
+
+		std::error_code ec;
+		if (out.fail())
+		{
+			if (error)
+			{
+				*error = "couldn't write '" + tempPath.string() + "'";
+			}
+			std::filesystem::remove(tempPath, ec);
+			return false;
+		}
+
+		// MSVC's rename replaces an existing file.
+		std::filesystem::rename(tempPath, filepath, ec);
+		if (ec)
+		{
+			if (error)
+			{
+				*error = ec.message();
+			}
+			std::filesystem::remove(tempPath, ec);
+			return false;
+		}
+
+		return true;
+	}
+
 }

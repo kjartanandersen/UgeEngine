@@ -10,6 +10,9 @@
 #include <glm/glm.hpp>
 #include <FileWatch.hpp>
 
+#include <atomic>
+#include <chrono>
+
 #include "ScriptGlue.h"
 #include "Uge/Core/Application.h"
 #include "Uge/Core/Timer.h"
@@ -24,6 +27,10 @@ namespace Uge
 	// UgeEditor/.
 	static constexpr const char* s_monoAssembliesPath = "mono/lib";
 	static constexpr const char* s_coreAssemblyPath = "Resources/Scripts/Uge-ScriptCore.dll";
+
+	// A rebuilt script assembly is reloaded once it has gone this long without changing, so
+	// the build writing it has finished.
+	static constexpr std::chrono::milliseconds s_reloadQuietTime{ 500 };
 
 	static std::unordered_map<std::string, ScriptFieldType> s_scriptFieldTypeMap =
 	{
@@ -156,16 +163,103 @@ namespace Uge
 		std::unordered_map<UUID, Ref<ScriptInstance>> EntityInstances; ///< Script objects, by entity UUID.
 		std::unordered_map<UUID, ScriptFieldMap> EntityScriptFields; ///< Stored field values; kept across reloads.
 
-		Scope<filewatch::FileWatch<std::string>> AppAssemblyFileWatcher = nullptr; ///< Reloads the script assembly when it is rebuilt.
-		bool AppAssemblyReloadPending = false; ///< Set by the watcher; the reload runs on the main thread.
+		Scope<filewatch::FileWatch<std::string>> AppAssemblyFileWatcher = nullptr; ///< Reports changes to the script assembly, on its own threads.
 
-		Timer ReloadTimer; ///< Times the reload.
-
+		/// Set on the watcher's thread when the script assembly changes, which queues a reload
+		/// on the main thread; cleared when the reload starts.
+		std::atomic<bool> AppAssemblyReloadPending{ false };
+		/// When the watcher last saw the script assembly change, in `steady_clock` ticks.
+		std::atomic<std::chrono::steady_clock::rep> AppAssemblyLastChange{ 0 };
+		/// A reload was asked for during Play; OnRuntimeStop() queues it.
+		bool ReloadAfterRuntimeStop = false;
 
 		Scene* SceneContext = nullptr; ///< Scene running scripts; null outside play mode.
 	};
 
 	static ScriptEngineData* s_data = nullptr;
+
+	/** @brief Now, in the ticks `ScriptEngineData::AppAssemblyLastChange` holds. */
+	static std::chrono::steady_clock::rep SteadyClockTicks()
+	{
+		return std::chrono::steady_clock::now().time_since_epoch().count();
+	}
+
+	/**
+	 * @brief Reloads the script assembly once it has gone `s_reloadQuietTime` without
+	 * changing; until then, queues itself again for the next frame. Runs on the main thread.
+	 */
+	static void ReloadAppAssemblyWhenUnchanged()
+	{
+		// UnloadProject, or a reload from the menu, has already dealt with the change.
+		if (!s_data || !s_data->AppAssemblyReloadPending)
+		{
+			return;
+		}
+
+		const std::chrono::steady_clock::duration sinceChange(SteadyClockTicks() - s_data->AppAssemblyLastChange);
+		if (sinceChange < s_reloadQuietTime)
+		{
+			Application::Get().SubmitToMainThreadQueue(ReloadAppAssemblyWhenUnchanged);
+			return;
+		}
+
+		// Cleared before the file is looked at, so a change from here on queues a new check.
+		s_data->AppAssemblyReloadPending = false;
+
+		// A rebuild deletes the file before it compiles; writing it again queues a new check.
+		std::error_code error;
+		if (!std::filesystem::exists(s_data->AppAssemblyFilePath, error))
+		{
+			return;
+		}
+
+		ScriptEngine::ReloadAssembly();
+	}
+
+	/**
+	 * @brief Called on the watcher's thread when the script assembly is written, deleted or
+	 * renamed. Records the time, and queues ReloadAppAssemblyWhenUnchanged() on the main
+	 * thread unless it is queued already.
+	 */
+	static void OnAppAssemblyChanged()
+	{
+		// Stored before the flag, so the queued check sees this change's time.
+		s_data->AppAssemblyLastChange = SteadyClockTicks();
+		if (!s_data->AppAssemblyReloadPending.exchange(true))
+		{
+			Application::Get().SubmitToMainThreadQueue(ReloadAppAssemblyWhenUnchanged);
+		}
+	}
+
+	/**
+	 * @brief Starts watching the script assembly for rebuilds. Logs a warning if its folder
+	 * doesn't exist.
+	 *
+	 * The folder is watched, so the watch lasts while a rebuild deletes the file and writes
+	 * it again.
+	 */
+	static void WatchAppAssembly()
+	{
+		const std::string directory = s_data->AppAssemblyFilePath.parent_path().string();
+		const std::string fileName = s_data->AppAssemblyFilePath.filename().string();
+		try
+		{
+			s_data->AppAssemblyFileWatcher = CreateScope<filewatch::FileWatch<std::string>>(directory,
+				[fileName](const std::string& changedPath, const filewatch::Event)
+				{
+					// Relative to the watched folder.
+					if (changedPath == fileName)
+					{
+						OnAppAssemblyChanged();
+					}
+				});
+		}
+		catch (const std::system_error& e)
+		{
+			UG_CORE_WARN("Can't watch {0} for rebuilds of {1} ({2}); after building the scripts, reload them by hand (Ctrl+R in the editor).",
+				directory, fileName, e.what());
+		}
+	}
 
 	ScriptClass::ScriptClass(const std::string& classNamespace, const std::string& className, bool isCore)
 		: m_classNamspace(classNamespace), m_className(className)
@@ -189,13 +283,47 @@ namespace Uge
 
 	}
 
-	MonoObject* ScriptClass::InvokeMethod(MonoObject* instance, MonoMethod* method, void** params)
+	MonoObject* ScriptClass::InvokeMethod(MonoObject* instance, MonoMethod* method, void** params, MonoObject** exception)
 	{
+		*exception = nullptr;
+		if (!method)
+		{
+			return nullptr;
+		}
 
-		return mono_runtime_invoke(method, instance, params, nullptr);
-
+		return mono_runtime_invoke(method, instance, params, exception);
 	}
-	
+
+	std::string ScriptClass::GetFullName() const
+	{
+		return m_classNamspace.empty() ? m_className : m_classNamspace + "." + m_className;
+	}
+
+	/**
+	 * @brief The exception's `ToString()`: its type, message and managed stack trace.
+	 * @param exception The exception.
+	 * @return The text, or the exception's type name if `ToString()` throws as well.
+	 */
+	static std::string ManagedExceptionText(MonoObject* exception)
+	{
+		MonoObject* toStringException = nullptr;
+		MonoString* managedText = mono_object_to_string(exception, &toStringException);
+		if (!managedText || toStringException)
+		{
+			MonoClass* exceptionClass = mono_object_get_class(exception);
+			return fmt::format("{}.{} (its ToString() threw as well)",
+				mono_class_get_namespace(exceptionClass), mono_class_get_name(exceptionClass));
+		}
+
+		char* utf8 = mono_string_to_utf8(managedText);
+		std::string text = utf8 ? utf8 : "";
+		mono_free(utf8);
+
+		// Mono ends the stack trace with a space and a line break.
+		text.erase(text.find_last_not_of(" \t\r\n") + 1);
+		return text;
+	}
+
 
 	void ScriptEngine::Init()
 	{
@@ -230,7 +358,12 @@ namespace Uge
 
 		const std::filesystem::path scriptModulePath =
 			Project::GetAssetDirectory() / Project::GetActive()->GetConfig().ScriptModulePath;
-		if (!LoadAppAssembly(scriptModulePath))
+		const bool appLoaded = LoadAppAssembly(scriptModulePath);
+
+		// Watched even if it didn't load, so that rebuilding the scripts loads them.
+		WatchAppAssembly();
+
+		if (!appLoaded)
 		{
 			UG_CORE_ERROR("ScriptEngine Could not load app assembly!");
 			return;
@@ -248,9 +381,11 @@ namespace Uge
 			return;
 		}
 
-		// Destroying the watcher joins its threads, so no new reload gets queued.
+		// Destroying the watcher joins its threads, so no new reload gets queued. A reload
+		// already in the main-thread queue sees the cleared flag and does nothing.
 		s_data->AppAssemblyFileWatcher.reset();
 		s_data->AppAssemblyReloadPending = false;
+		s_data->ReloadAfterRuntimeStop = false;
 
 		// GC handles belong to the app domain, so the instances go before it does.
 		s_data->EntityInstances.clear();
@@ -288,10 +423,41 @@ namespace Uge
 
 
 
+	/**
+	 * @brief Makes Mono's JIT test for null before each dereference in managed code. Call
+	 * before `mono_jit_init`, which reads `MONO_DEBUG`. Options already in `MONO_DEBUG` are
+	 * kept.
+	 *
+	 * Without it, a null dereference in a script faults, and Mono turns the access violation
+	 * into a NullReferenceException. A debugger attached to the editor stops on each of those
+	 * access violations, every frame, although Mono handles them.
+	 */
+	static void EnableExplicitNullChecks()
+	{
+		constexpr const char* option = "explicit-null-checks";
+
+		std::string options;
+		char* existing = nullptr;
+		size_t length = 0;
+		if (_dupenv_s(&existing, &length, "MONO_DEBUG") == 0 && existing)
+		{
+			options = existing;
+			free(existing);
+		}
+
+		if (options.find(option) != std::string::npos)
+		{
+			return;
+		}
+
+		options += options.empty() ? option : std::string(",") + option;
+		_putenv_s("MONO_DEBUG", options.c_str());
+	}
+
 	void ScriptEngine::InitMono()
 	{
-	
 		mono_set_assemblies_path(s_monoAssembliesPath);
+		EnableExplicitNullChecks();
 
 		MonoDomain* rootDomain = mono_jit_init("UgeJITRuntime");
 		UG_CORE_ASSERT(rootDomain);
@@ -343,28 +509,6 @@ namespace Uge
 
 	}
 
-	static void OnAppAssemblyFileSystemEvent(const std::string& path, const filewatch::Event change_type)
-	{
-		if (!s_data->AppAssemblyReloadPending && change_type == filewatch::Event::modified)
-		{
-			s_data->AppAssemblyReloadPending = true;
-		
-			s_data->ReloadTimer = Timer();
-
-			Application::Get().SubmitToMainThreadQueue([]() 
-				{ 
-					
-
-					s_data->AppAssemblyFileWatcher.reset();
-					ScriptEngine::ReloadAssembly(); 
-
-				}
-			);
-
-		}
-
-	}
-
 	bool ScriptEngine::LoadAppAssembly(const std::filesystem::path& filePath)
 	{
 
@@ -379,13 +523,7 @@ namespace Uge
 		s_data->AppAssemblyImage = mono_assembly_get_image(s_data->AppAssembly);
 
 		// Utils::PrintAssemblyTypes(s_data->CoreAssembly);
-		
 
-		s_data->AppAssemblyFileWatcher = CreateScope<filewatch::FileWatch<std::string>>( 
-			filePath.string(), OnAppAssemblyFileSystemEvent
-		);
-		s_data->AppAssemblyReloadPending = false;
-		
 		UG_CORE_INFO("Loaded App Assembly At: {0}", filePath.string());
 		return true;
 		
@@ -399,31 +537,59 @@ namespace Uge
 			return;
 		}
 
-		// GC handles belong to the domain being unloaded, so they are freed first. Scripts
-		// running in Play stop until the next Play.
-		if (!s_data->EntityInstances.empty())
+		// Unloading the domain now would take the running scripts' objects with it.
+		if (s_data->SceneContext)
 		{
-			UG_CORE_WARN("Script assembly reloaded during Play; scripts stop until the next Play.");
-			s_data->EntityInstances.clear();
+			if (!s_data->ReloadAfterRuntimeStop)
+			{
+				UG_CORE_INFO("The script assembly will be reloaded when Play stops.");
+				s_data->ReloadAfterRuntimeStop = true;
+			}
+			return;
 		}
 
-		UG_CORE_INFO("Reloading Took {0}ms", s_data->ReloadTimer.ElapsedMillis());
+		Timer timer;
+
+		// The watcher also reports last-access changes, so it is stopped while the assemblies
+		// are read, and started again after. Stopping it joins its threads, so the flag can't
+		// be set again between these two lines.
+		s_data->AppAssemblyFileWatcher.reset();
+		s_data->AppAssemblyReloadPending = false;
+		s_data->ReloadAfterRuntimeStop = false;
+
+		// GC handles belong to the domain being unloaded, so the instances go first. Outside
+		// Play there are none.
+		s_data->EntityInstances.clear();
+		s_data->EntityClasses.clear();
+		s_data->EntityMonoClass = ScriptClass();
 
 		mono_domain_set(mono_get_root_domain(), false);
-
-		// mono_domain_free(s_data->AppDomain, false);
 		mono_domain_unload(s_data->AppDomain);
+		s_data->AppDomain = nullptr;
+		s_data->CoreAssembly = nullptr;
+		s_data->CoreAssemblyImage = nullptr;
+		s_data->AppAssembly = nullptr;
+		s_data->AppAssemblyImage = nullptr;
 
-		LoadAssembly(s_data->CoreAssemblyFilePath);
-		LoadAppAssembly(s_data->AppAssemblyFilePath);
+		// LoadAssembly creates the new app domain, which needs the core assembly as well.
+		const bool loaded = LoadAssembly(s_data->CoreAssemblyFilePath)
+			&& LoadAppAssembly(s_data->AppAssemblyFilePath);
 
-		LoadAssemblyClasses();
+		if (loaded)
+		{
+			LoadAssemblyClasses();
+			s_data->EntityMonoClass = ScriptClass("Uge", "Entity", true);
+			ScriptGlue::RegisterComponents();
 
-		s_data->EntityMonoClass = ScriptClass("Uge", "Entity", true);
+			UG_CORE_INFO("Reloaded the script assemblies in {0:.1f} ms", timer.ElapsedMillis());
+		}
+		else
+		{
+			UG_CORE_ERROR("Could not reload the script assemblies ({0} and {1}). Scripts won't run until a reload succeeds; rebuilding them tries again.",
+				s_data->CoreAssemblyFilePath.string(), s_data->AppAssemblyFilePath.string());
+		}
 
-		ScriptGlue::RegisterComponents();
-
-
+		WatchAppAssembly();
 	}
 
 	Ref<ScriptClass> ScriptEngine::GetEntityClass(const std::string& name)
@@ -461,6 +627,16 @@ namespace Uge
 		return &s_data->EntityScriptFields[entityID];
 	}
 
+	void ScriptEngine::RemoveScriptFieldMap(UUID entityID)
+	{
+		if (!s_data)
+		{
+			return;
+		}
+
+		s_data->EntityScriptFields.erase(entityID);
+	}
+
 	bool ScriptEngine::EntityClassExists(const std::string& fullClassName)
 	{
 
@@ -469,12 +645,9 @@ namespace Uge
 
 	MonoObject* ScriptEngine::InstantiateClass(MonoClass* monoClass)
 	{
-
-		MonoObject* instance = mono_object_new(s_data->AppDomain, monoClass);
-		mono_runtime_object_init(instance);
-
-		return instance;
-
+		// Runs no constructor: ScriptInstance runs them through InvokeMethod, which catches
+		// their exceptions. mono_runtime_object_init would end the process on one.
+		return mono_object_new(s_data->AppDomain, monoClass);
 	}
 
 	void ScriptEngine::LoadAssemblyClasses()
@@ -551,33 +724,73 @@ namespace Uge
 	}
 
 	ScriptInstance::ScriptInstance(Ref<ScriptClass> scriptClass, Entity entity)
-		: m_scriptClass(scriptClass)
+		: m_scriptClass(scriptClass), m_entityName(entity.GetName()), m_entityID(entity.GetUUID())
 	{
+		const std::string className = m_scriptClass->GetFullName();
+
+		// The script class's own constructor, which runs its field initializers. GetMethod
+		// doesn't search base classes, so Entity's is never used in its place.
+		MonoMethod* defaultConstructor = m_scriptClass->GetMethod(".ctor", 0);
+		if (!defaultConstructor)
+		{
+			UG_CORE_ERROR("{0} has no parameterless constructor, so it can't be created for entity '{1}' ({2}); the script won't run.",
+				className, m_entityName, (uint64_t)m_entityID);
+			return;
+		}
+
+		MonoMethod* entityConstructor = s_data->EntityMonoClass.GetMethod(".ctor", 1);
+		if (!entityConstructor)
+		{
+			UG_CORE_ERROR("Uge.Entity has no constructor that takes an entity ID, so Uge-ScriptCore.dll doesn't match the engine; {0} won't run on entity '{1}' ({2}).",
+				className, m_entityName, (uint64_t)m_entityID);
+			return;
+		}
+
+		MonoObject* object = m_scriptClass->Instantiate();
+		if (!object)
+		{
+			UG_CORE_ERROR("Could not create a {0} object for entity '{1}' ({2}); the script won't run.",
+				className, m_entityName, (uint64_t)m_entityID);
+			return;
+		}
 
 		// Held by a GC handle at once, or the next collection could free or move the object.
-		m_gcHandle = mono_gchandle_new(scriptClass->Instantiate(), false);
+		m_gcHandle = mono_gchandle_new(object, false);
 
-		m_constructor = s_data->EntityMonoClass.GetMethod(".ctor", 1);
-		m_onCreateMethod = scriptClass->GetMethod("OnCreate", 0);
-		m_onUpdateMethod = scriptClass->GetMethod("OnUpdate", 1);
-
-		// The Entity constructor takes the entity's UUID.
+		// The Entity constructor then sets the entity's UUID. A static constructor that throws
+		// shows up here too, as a TypeInitializationException from the first call.
+		MonoObject* exception = nullptr;
+		m_scriptClass->InvokeMethod(GetManagedMonoObject(), defaultConstructor, nullptr, &exception);
+		if (!exception)
 		{
-			UUID entityID = entity.GetUUID();
+			UUID entityID = m_entityID;
 			void* param = &entityID;
-			m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_constructor, &param);
+			m_scriptClass->InvokeMethod(GetManagedMonoObject(), entityConstructor, &param, &exception);
 		}
+		if (exception)
+		{
+			LogException("The " + className + " constructor", ManagedExceptionText(exception) + "\nThe script won't run.");
+			return;
+		}
+
+		m_onCreateMethod = m_scriptClass->GetMethod("OnCreate", 0);
+		if (MonoMethod* onUpdate = m_scriptClass->GetMethod("OnUpdate", 1))
+		{
+			m_onUpdateThunk = (OnUpdateThunk)mono_method_get_unmanaged_thunk(onUpdate);
+		}
+
+		m_constructed = true;
 	}
 
 	ScriptInstance::~ScriptInstance()
 	{
+		LogRepeatedUpdateExceptions();
+
 		// Must run before the object's domain is unloaded.
 		if (m_gcHandle)
 		{
 			mono_gchandle_free(m_gcHandle);
 		}
-
-
 	}
 
 	MonoObject* ScriptInstance::GetManagedMonoObject()
@@ -587,50 +800,180 @@ namespace Uge
 
 	void ScriptInstance::InvokeOnCreate()
 	{
+		if (!m_onCreateMethod)
+		{
+			return;
+		}
 
-		m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_onCreateMethod);
+		MonoObject* exception = nullptr;
+		m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_onCreateMethod, nullptr, &exception);
+		if (exception)
+		{
+			LogException(m_scriptClass->GetFullName() + ".OnCreate", ManagedExceptionText(exception));
+		}
 	}
 
 	void ScriptInstance::InvokeOnUpdate(float ts)
 	{
+		if (!m_onUpdateThunk)
+		{
+			return;
+		}
 
-		void* param = &ts;
+		// The thunk calls the method directly, without mono_runtime_invoke's argument array.
+		// It catches any exception and stores it here.
+		MonoException* exception = nullptr;
+		m_onUpdateThunk(GetManagedMonoObject(), ts, &exception);
+		if (!exception)
+		{
+			LogRepeatedUpdateExceptions();
+			return;
+		}
 
-		m_scriptClass->InvokeMethod(GetManagedMonoObject(), m_onUpdateMethod, &param);
+		std::string text = ManagedExceptionText((MonoObject*)exception);
+		if (text == m_lastUpdateException)
+		{
+			m_repeatedUpdateExceptions++;
+			return;
+		}
+
+		LogRepeatedUpdateExceptions();
+		LogException(m_scriptClass->GetFullName() + ".OnUpdate", text);
+		m_lastUpdateException = std::move(text);
 	}
 
-	bool ScriptInstance::GetFieldValueInternal(const std::string& name, void* buf)
+	void ScriptInstance::LogException(const std::string& source, const std::string& text) const
+	{
+		UG_CORE_ERROR("[C#] {0} threw on entity '{1}' ({2}): {3}", source, m_entityName, (uint64_t)m_entityID, text);
+	}
+
+	void ScriptInstance::LogRepeatedUpdateExceptions()
+	{
+		if (m_lastUpdateException.empty())
+		{
+			return;
+		}
+
+		if (m_repeatedUpdateExceptions > 0)
+		{
+			UG_CORE_ERROR("[C#] {0}.OnUpdate threw the same exception {1} more times on entity '{2}' ({3})",
+				m_scriptClass->GetFullName(), m_repeatedUpdateExceptions, m_entityName, (uint64_t)m_entityID);
+		}
+
+		m_lastUpdateException.clear();
+		m_repeatedUpdateExceptions = 0;
+	}
+
+	// The ID field of Uge.Entity, which holds the entity's UUID.
+	static MonoClassField* GetEntityIDField()
+	{
+		MonoClass* entityClass = mono_class_from_name(s_data->CoreAssemblyImage, "Uge", "Entity");
+		return entityClass ? mono_class_get_field_from_name(entityClass, "ID") : nullptr;
+	}
+
+	bool ScriptInstance::GetFieldValue(const std::string& name, ScriptFieldInstance& value)
 	{
 		const auto& fields = m_scriptClass->GetFields();
 		auto it = fields.find(name);
-
-		if (it == fields.end())
+		if (it == fields.end() || it->second.Type == ScriptFieldType::None)
 		{
 			return false;
 		}
 
-		
 		const ScriptField& field = it->second;
-		mono_field_get_value(GetManagedMonoObject(), field.ClassField, buf);
+		value = ScriptFieldInstance();
+		value.Field = field;
 
-		return true;
+		MonoObject* object = GetManagedMonoObject();
+		switch (field.Type)
+		{
+			case ScriptFieldType::String:
+			{
+				// For a reference type, mono_field_get_value stores the reference.
+				MonoString* string = nullptr;
+				mono_field_get_value(object, field.ClassField, &string);
+				if (string)
+				{
+					// Null for a string with no UTF-8 form, such as one with an unpaired surrogate.
+					char* text = mono_string_to_utf8(string);
+					value.SetString(text ? text : "");
+					mono_free(text);
+				}
+				return true;
+			}
+			case ScriptFieldType::Entity:
+			{
+				MonoObject* entity = nullptr;
+				mono_field_get_value(object, field.ClassField, &entity);
+				MonoClassField* idField = GetEntityIDField();
+				UUID entityID = 0;
+				if (entity && idField)
+				{
+					mono_field_get_value(entity, idField, &entityID);
+				}
+				value.SetValue(entityID);
+				return true;
+			}
+			default:
+			{
+				// Every other type is a value type of at most 16 bytes, copied as it is.
+				mono_field_get_value(object, field.ClassField, value.m_dataBuffer);
+				return true;
+			}
+		}
 	}
 
-	bool ScriptInstance::SetFieldValueInternal(const std::string& name, const void* val)
+	bool ScriptInstance::SetFieldValue(const std::string& name, const ScriptFieldInstance& value)
 	{
 		const auto& fields = m_scriptClass->GetFields();
 		auto it = fields.find(name);
-
-		if (it == fields.end())
+		if (it == fields.end() || it->second.Type == ScriptFieldType::None || it->second.Type != value.Field.Type)
 		{
 			return false;
 		}
 
-
 		const ScriptField& field = it->second;
-		mono_field_set_value(GetManagedMonoObject(), field.ClassField, (void*)val);
-
-		return true;
+		MonoObject* object = GetManagedMonoObject();
+		switch (field.Type)
+		{
+			case ScriptFieldType::String:
+			{
+				// For a reference type, mono_field_set_value takes the reference itself.
+				MonoString* string = mono_string_new(s_data->AppDomain, value.GetString().c_str());
+				mono_field_set_value(object, field.ClassField, string);
+				return true;
+			}
+			case ScriptFieldType::Entity:
+			{
+				const UUID entityID = value.GetValue<UUID>();
+				MonoObject* entity = nullptr;
+				if ((uint64_t)entityID != 0)
+				{
+					// A plain Uge.Entity, built the way ScriptInstance builds script objects.
+					MonoMethod* constructor = s_data->EntityMonoClass.GetMethod(".ctor", 1);
+					entity = constructor ? s_data->EntityMonoClass.Instantiate() : nullptr;
+					if (entity)
+					{
+						UUID id = entityID;
+						void* param = &id;
+						MonoObject* exception = nullptr;
+						s_data->EntityMonoClass.InvokeMethod(entity, constructor, &param, &exception);
+						if (exception)
+						{
+							LogException("The Uge.Entity constructor", ManagedExceptionText(exception));
+							entity = nullptr;
+						}
+					}
+				}
+				mono_field_set_value(object, field.ClassField, entity);
+				return true;
+			}
+			default:
+			{
+				mono_field_set_value(object, field.ClassField, (void*)value.m_dataBuffer);
+				return true;
+			}
+		}
 	}
 
 	void ScriptEngine::OnRuntimeStop()
@@ -640,6 +983,14 @@ namespace Uge
 
 		s_data->EntityInstances.clear();
 
+		// Queued, so it runs after the scene has finished stopping. It still waits for the
+		// assembly to stop changing, in case a build is writing it right now.
+		if (s_data->ReloadAfterRuntimeStop)
+		{
+			s_data->ReloadAfterRuntimeStop = false;
+			s_data->AppAssemblyReloadPending = true;
+			Application::Get().SubmitToMainThreadQueue(ReloadAppAssemblyWhenUnchanged);
+		}
 	}
 
 	void ScriptEngine::OnRuntimeStart(Scene* scene)
@@ -656,6 +1007,11 @@ namespace Uge
 		{
 			UUID entityID = entity.GetUUID();
 			Ref<ScriptInstance> instance = CreateRef<ScriptInstance>(s_data->EntityClasses[sc.ClassName], entity);
+			if (!instance->IsConstructed())
+			{
+				// The constructor has logged why.
+				return;
+			}
 			s_data->EntityInstances[entityID] = instance;
 
 			if (s_data->EntityScriptFields.find(entityID) != s_data->EntityScriptFields.end())
@@ -675,7 +1031,7 @@ namespace Uge
 						continue;
 					}
 
-					instance->SetFieldValueInternal(name, fieldInstance.m_dataBuffer);
+					instance->SetFieldValue(name, fieldInstance);
 				}
 
 
@@ -751,10 +1107,13 @@ namespace Uge
 
 	MonoObject* ScriptEngine::GetManagedInstance(UUID entityID)
 	{
-		
-		UG_CORE_ASSERT(s_data->EntityInstances.find(entityID) != s_data->EntityInstances.end());
+		auto it = s_data->EntityInstances.find(entityID);
+		if (it == s_data->EntityInstances.end())
+		{
+			return nullptr;
+		}
 
-		return s_data->EntityInstances.at(entityID)->GetManagedMonoObject();
+		return it->second->GetManagedMonoObject();
 	}
 
 }

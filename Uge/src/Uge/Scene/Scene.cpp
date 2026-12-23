@@ -11,6 +11,10 @@
 #include "Uge/Physics/Physics.h"
 
 #include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <type_traits>
 
 
@@ -21,6 +25,41 @@ namespace Uge
 
 	namespace
 	{
+		constexpr float s_fixedTimeStep = 1.0f / 60.0f;
+		constexpr int s_maxSubSteps = 4;
+
+		struct BodyPose
+		{
+			glm::vec3 Position;
+			glm::quat Rotation;
+		};
+
+		// Both are only on entities with a body, and only during Play. They aren't in
+		// AllComponents, so copies of the scene and scene files leave them out.
+
+		// A dynamic body before and after the last physics step.
+		struct SimulatedPoses
+		{
+			BodyPose Previous;
+			BodyPose Current;
+		};
+
+		// A kinematic body's entity in the last frame.
+		struct KinematicPose
+		{
+			BodyPose LastFrame;
+		};
+
+		BodyPose PoseOf(const TransformComponent& transform)
+		{
+			return { transform.Translation, glm::quat(transform.Rotation) };
+		}
+
+		BodyPose Blend(const BodyPose& from, const BodyPose& to, float t)
+		{
+			return { from.Position + (to.Position - from.Position) * t, glm::slerp(from.Rotation, to.Rotation, t) };
+		}
+
 		// Gives the first sky light's environment to the mesh pass, or clears it when there is
 		// none, since Model keeps it between frames.
 		static void ApplySkyLight(entt::registry& registry)
@@ -62,6 +101,32 @@ namespace Uge
 		static glm::mat4 SkyboxViewProjection(const glm::mat4& projection, const glm::mat4& view)
 		{
 			return projection * glm::mat4(glm::mat3(view));
+		}
+
+		constexpr float s_maxPhysicsValue = std::numeric_limits<float>::max();
+
+		// Moves a value read from a physics component into [min, max], and warns, naming the
+		// entity, when that changes it. NaN and infinity become the component's default.
+		static void ClampPhysicsValue(float& value, float min, float max, float defaultValue,
+			const std::string& entityTag, const char* component, const char* field)
+		{
+			const float clamped = std::isfinite(value) ? std::clamp(value, min, max) : defaultValue;
+
+			// Also true when value is NaN.
+			if (clamped != value)
+			{
+				UG_CORE_WARN("Scene: entity '{0}' has a {1} {2} of {3}; using {4}.",
+					entityTag, component, field, value, clamped);
+				value = clamped;
+			}
+		}
+
+		static void ClampPhysicsMaterial(PhysicsMaterial& material, const std::string& entityTag, const char* component)
+		{
+			const PhysicsMaterial defaults;
+			ClampPhysicsValue(material.Friction, 0.0f, s_maxPhysicsValue, defaults.Friction, entityTag, component, "Friction");
+			ClampPhysicsValue(material.Restitution, 0.0f, 1.0f, defaults.Restitution, entityTag, component, "Restitution");
+			ClampPhysicsValue(material.Density, MinColliderDensity, s_maxPhysicsValue, defaults.Density, entityTag, component, "Density");
 		}
 	}
 
@@ -210,6 +275,12 @@ namespace Uge
 		{
 			ScriptEngine::OnDestroyEntity(entity.GetUUID());
 		}
+		else
+		{
+			// During Play the stored field values stay, because the editor scene's entity has
+			// the same UUID.
+			ScriptEngine::RemoveScriptFieldMap(entity.GetUUID());
+		}
 
 		m_entityMap.erase(entity.GetUUID());
 		m_registry.destroy(entity);
@@ -300,6 +371,7 @@ namespace Uge
 
 		m_physicsScene.reset();
 		m_physicsAccumulator = 0.0f;
+		m_registry.clear<SimulatedPoses, KinematicPose>();
 
 	}
 
@@ -309,68 +381,7 @@ namespace Uge
 		if (!m_isPaused || m_stepFrames-- > 0)
 		{
 
-			// Physics
-			{
-				UG_PROFILE_SCOPE("Scene Physics");
-
-				constexpr float fixedTimeStep = 1.0f / 60.0f;
-				constexpr int   maxSubSteps = 4;
-
-				// Kinematic bodies are driven by their transform, not by the simulation.
-				{
-					auto view = m_registry.view<TransformComponent, RigidbodyComponent>();
-					for (auto [e, transform, rb] : view.each())
-					{
-						if (rb.Type == BodyType::Kinematic && rb.RuntimeBody.IsValid())
-						{
-							m_physicsScene->SetTransform(rb.RuntimeBody, transform.Translation,
-								glm::quat(transform.Rotation));
-
-						}
-					}
-				}
-
-				m_physicsAccumulator += ts.GetSeconds();
-
-				int steps = 0;
-				while (m_physicsAccumulator >= fixedTimeStep && steps < maxSubSteps)
-				{
-					m_physicsScene->Step(fixedTimeStep);
-					m_physicsAccumulator -= fixedTimeStep;
-					++steps;
-				}
-
-				// After a hitch, drop the backlog rather than run maxSubSteps every frame.
-				if (steps == maxSubSteps)
-				{
-					m_physicsAccumulator = 0.0f;
-
-				}
-
-				// Write simulated transforms back.
-				{
-					auto view = m_registry.view<TransformComponent, RigidbodyComponent>();
-					for (auto [e, transform, rb] : view.each())
-					{
-						if (rb.Type == BodyType::Static || !rb.RuntimeBody.IsValid())
-						{
-							continue;
-
-						}
-
-						glm::vec3 position;
-						glm::quat rotation;
-						m_physicsScene->GetTransform(rb.RuntimeBody, position, rotation);
-
-						transform.Translation = position;
-						transform.Rotation = glm::eulerAngles(rotation);
-					}
-				}
-
-				m_physicsScene->ConsumeContactEvents(m_contactEvents);
-				// TODO: send m_contactEvents to the scripts.
-			}
-
+			UpdatePhysics(ts);
 
 			{
 				UG_PROFILE_SCOPE("Scene Scripts (C#)");
@@ -405,6 +416,71 @@ namespace Uge
 
 		OnRenderUpdateRuntime(ts);
 
+	}
+
+	void Scene::UpdatePhysics(Timestep ts)
+	{
+		UG_PROFILE_SCOPE("Scene Physics");
+
+		const float unsimulatedTime = m_physicsAccumulator;
+		m_physicsAccumulator += ts.GetSeconds();
+
+		int steps = 0;
+		while (m_physicsAccumulator >= s_fixedTimeStep && steps < s_maxSubSteps)
+		{
+			m_physicsAccumulator -= s_fixedTimeStep;
+			++steps;
+		}
+
+		// After a hitch, drop the steps that didn't fit, or every frame after it would run
+		// s_maxSubSteps too. The fraction of a step stays.
+		if (m_physicsAccumulator >= s_fixedTimeStep)
+		{
+			m_physicsAccumulator = std::fmod(m_physicsAccumulator, s_fixedTimeStep);
+		}
+
+		// The frame time, less what a hitch dropped.
+		const float frameTime = steps * s_fixedTimeStep + m_physicsAccumulator - unsimulatedTime;
+
+		auto kinematicBodies = m_registry.view<TransformComponent, RigidbodyComponent, KinematicPose>();
+		auto dynamicBodies = m_registry.view<TransformComponent, RigidbodyComponent, SimulatedPoses>();
+
+		for (int step = 1; step <= steps; ++step)
+		{
+			// How far into the frame this step ends. Each kinematic body moves to where its
+			// entity was at that time, so its speed doesn't depend on the frame rate.
+			const float t = glm::clamp((step * s_fixedTimeStep - unsimulatedTime) / frameTime, 0.0f, 1.0f);
+			for (auto [e, transform, rb, kinematic] : kinematicBodies.each())
+			{
+				const BodyPose target = Blend(kinematic.LastFrame, PoseOf(transform), t);
+				m_physicsScene->MoveKinematic(rb.RuntimeBody, target.Position, target.Rotation, s_fixedTimeStep);
+			}
+
+			m_physicsScene->Step(s_fixedTimeStep);
+
+			for (auto [e, transform, rb, simulated] : dynamicBodies.each())
+			{
+				simulated.Previous = simulated.Current;
+				m_physicsScene->GetTransform(rb.RuntimeBody, simulated.Current.Position, simulated.Current.Rotation);
+			}
+		}
+
+		for (auto [e, transform, rb, kinematic] : kinematicBodies.each())
+		{
+			kinematic.LastFrame = PoseOf(transform);
+		}
+
+		// Blended even when no step ran, so a dynamic body moves in every frame.
+		const float alpha = m_physicsAccumulator / s_fixedTimeStep;
+		for (auto [e, transform, rb, simulated] : dynamicBodies.each())
+		{
+			const BodyPose pose = Blend(simulated.Previous, simulated.Current, alpha);
+			transform.Translation = pose.Position;
+			transform.Rotation = glm::eulerAngles(pose.Rotation);
+		}
+
+		m_physicsScene->ConsumeContactEvents(m_contactEvents);
+		// TODO: send m_contactEvents to the scripts.
 	}
 
 	void Scene::OnRenderUpdateRuntime(Timestep ts)
@@ -502,8 +578,11 @@ namespace Uge
 
 		const TransformComponent& tc = entity.GetComponent<TransformComponent>();
 		RigidbodyComponent& rc = entity.GetComponent<RigidbodyComponent>();
+		const std::string& tag = entity.GetComponent<TagComponent>().Tag;
 		BodyDesc bodyDesc;
 
+		// Hand-edited files and scripts don't go through the editor's limits, so the values
+		// are checked here. The component keeps the value as written.
 		std::vector<ColliderDesc> colliderDescs;
 		colliderDescs.reserve(4);
 
@@ -511,13 +590,19 @@ namespace Uge
 		{
 			const BoxColliderComponent& bc = entity.GetComponent<BoxColliderComponent>();
 
-
 			BoxShapeDesc boxShapeDesc;
 			boxShapeDesc.HalfExtents = bc.HalfExtents;
+			const char* axisNames[] = { "HalfExtents.x", "HalfExtents.y", "HalfExtents.z" };
+			for (int axis = 0; axis < 3; axis++)
+			{
+				ClampPhysicsValue(boxShapeDesc.HalfExtents[axis], MinColliderSize, s_maxPhysicsValue,
+					BoxColliderComponent().HalfExtents[axis], tag, "Box Collider", axisNames[axis]);
+			}
 
 			ColliderDesc colliderDesc;
 			colliderDesc.IsTrigger = bc.IsTrigger;
 			colliderDesc.Material = bc.Material;
+			ClampPhysicsMaterial(colliderDesc.Material, tag, "Box Collider");
 			colliderDesc.Offset = bc.Offset;
 			colliderDesc.Shape = boxShapeDesc;
 
@@ -531,10 +616,13 @@ namespace Uge
 
 			SphereShapeDesc sphereShapeDesc;
 			sphereShapeDesc.Radius = sc.Radius;
+			ClampPhysicsValue(sphereShapeDesc.Radius, MinColliderSize, s_maxPhysicsValue,
+				SphereColliderComponent().Radius, tag, "Sphere Collider", "Radius");
 
 			ColliderDesc colliderDesc;
 			colliderDesc.IsTrigger = sc.IsTrigger;
 			colliderDesc.Material = sc.Material;
+			ClampPhysicsMaterial(colliderDesc.Material, tag, "Sphere Collider");
 			colliderDesc.Offset = sc.Offset;
 			colliderDesc.Shape = sphereShapeDesc;
 
@@ -546,13 +634,19 @@ namespace Uge
 		{
 			const CapsuleColliderComponent& cc = entity.GetComponent<CapsuleColliderComponent>();
 
+			// A half height of 0 is allowed: Jolt makes a sphere.
 			CapsuleShapeDesc capsuleShapeDesc;
 			capsuleShapeDesc.HalfHeight = cc.HalfHeight;
 			capsuleShapeDesc.Radius = cc.Radius;
+			ClampPhysicsValue(capsuleShapeDesc.HalfHeight, 0.0f, s_maxPhysicsValue,
+				CapsuleColliderComponent().HalfHeight, tag, "Capsule Collider", "HalfHeight");
+			ClampPhysicsValue(capsuleShapeDesc.Radius, MinColliderSize, s_maxPhysicsValue,
+				CapsuleColliderComponent().Radius, tag, "Capsule Collider", "Radius");
 
 			ColliderDesc colliderDesc;
 			colliderDesc.IsTrigger = cc.IsTrigger;
 			colliderDesc.Material = cc.Material;
+			ClampPhysicsMaterial(colliderDesc.Material, tag, "Capsule Collider");
 			colliderDesc.Offset = cc.Offset;
 			colliderDesc.Shape = capsuleShapeDesc;
 
@@ -564,19 +658,30 @@ namespace Uge
 		{
 			const MeshColliderComponent& mc = entity.GetComponent<MeshColliderComponent>();
 
-			MeshShapeDesc meshShapeDesc;
-			meshShapeDesc.Convex = mc.Convex;
-
-			if (!Model::BuildCollisionGeometry(mc.Mesh, meshShapeDesc.Vertices, meshShapeDesc.Indices))
+			// A triangle mesh only works on a static body, and has no volume to derive a mass
+			// from. A body that moves gets a convex hull, so it still collides.
+			const bool convex = mc.Convex || rc.Type != BodyType::Static;
+			if (convex != mc.Convex)
 			{
-				UG_CORE_WARN("Scene: entity '{0}' has a mesh collider with no usable geometry; skipped.",
-					entity.GetComponent<TagComponent>().Tag);
+				UG_CORE_WARN("Scene: entity '{0}' has a triangle-mesh collider, which needs a Static body; using a convex hull.", tag);
+			}
+
+			MeshShapeDesc meshShapeDesc;
+			if (Ref<Model> model = mc.Mesh ? AssetManager::GetAsset<Model>(mc.Mesh) : nullptr)
+			{
+				meshShapeDesc.Shape = model->GetCollisionShape(convex);
+			}
+
+			if (!meshShapeDesc.Shape)
+			{
+				UG_CORE_WARN("Scene: entity '{0}' has a mesh collider with no usable geometry; skipped.", tag);
 			}
 			else
 			{
 				ColliderDesc colliderDesc;
 				colliderDesc.IsTrigger = mc.IsTrigger;
 				colliderDesc.Material = mc.Material;
+				ClampPhysicsMaterial(colliderDesc.Material, tag, "Mesh Collider");
 				colliderDesc.Offset = mc.Offset;
 				colliderDesc.Shape = std::move(meshShapeDesc);
 
@@ -584,13 +689,19 @@ namespace Uge
 			}
 		}
 
+		const RigidbodyComponent defaults;
+		bodyDesc.Mass			= rc.Mass;
+		bodyDesc.LinearDamping	= rc.LinearDamping;
 		bodyDesc.AngularDamping = rc.AngularDamping;
+		bodyDesc.GravityFactor	= rc.GravityFactor;
+		ClampPhysicsValue(bodyDesc.Mass, 0.0f, s_maxPhysicsValue, defaults.Mass, tag, "Rigidbody", "Mass");
+		ClampPhysicsValue(bodyDesc.LinearDamping, 0.0f, s_maxPhysicsValue, defaults.LinearDamping, tag, "Rigidbody", "LinearDamping");
+		ClampPhysicsValue(bodyDesc.AngularDamping, 0.0f, s_maxPhysicsValue, defaults.AngularDamping, tag, "Rigidbody", "AngularDamping");
+		ClampPhysicsValue(bodyDesc.GravityFactor, -s_maxPhysicsValue, s_maxPhysicsValue, defaults.GravityFactor, tag, "Rigidbody", "GravityFactor");
+
 		bodyDesc.Colliders		= std::move(colliderDescs);
 		bodyDesc.FixedRotation	= rc.FixedRotation;
-		bodyDesc.GravityFactor	= rc.GravityFactor;
 		bodyDesc.Layer			= rc.Layer;
-		bodyDesc.LinearDamping	= rc.LinearDamping;
-		bodyDesc.Mass			= rc.Mass;
 		bodyDesc.Position		= tc.Translation;
 		bodyDesc.Rotation		= tc.Rotation;
 		bodyDesc.Scale			= tc.Scale;
@@ -598,6 +709,21 @@ namespace Uge
 		bodyDesc.UserData		= entity.GetUUID();
 
 		rc.RuntimeBody =  m_physicsScene->CreateBody(bodyDesc);
+		if (!rc.RuntimeBody.IsValid())
+		{
+			return;
+		}
+
+		// A static body gets neither, so UpdatePhysics doesn't visit it.
+		const BodyPose pose = PoseOf(tc);
+		if (rc.Type == BodyType::Dynamic)
+		{
+			m_registry.emplace_or_replace<SimulatedPoses>(entity, SimulatedPoses{ pose, pose });
+		}
+		else if (rc.Type == BodyType::Kinematic)
+		{
+			m_registry.emplace_or_replace<KinematicPose>(entity, KinematicPose{ pose });
+		}
 
 	}
 
@@ -609,6 +735,7 @@ namespace Uge
 			m_physicsScene->DestroyBody(rigidbody.RuntimeBody);
 			rigidbody.RuntimeBody = {};
 		}
+		registry.remove<SimulatedPoses, KinematicPose>(entity);
 	}
 
 	void Scene::OnScriptDestroyed(entt::registry& registry, entt::entity entity)
@@ -756,6 +883,18 @@ namespace Uge
 		std::string name = entity.GetName();
 		Entity newEnt = CreateEntity(name);
 		CopyComponentIfExists(AllComponents{}, newEnt, entity);
+
+		// Field values are kept by UUID, so the copy needs its own.
+		if (entity.HasComponent<ScriptComponent>())
+		{
+			ScriptFieldMap* fields = ScriptEngine::GetScriptFieldMap(entity.GetUUID());
+			if (fields && !fields->empty())
+			{
+				ScriptFieldMap copy = *fields;
+				*ScriptEngine::GetScriptFieldMap(newEnt.GetUUID()) = std::move(copy);
+			}
+		}
+
 		return newEnt;
 
 	}

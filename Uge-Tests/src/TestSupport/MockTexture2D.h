@@ -49,9 +49,6 @@ namespace UgeTests
 		/** @brief Always loaded. @return `true`. */
 		bool IsLoaded() const override { return true; }
 
-		/** @brief Stores the tiling factor. @param tilingFactor Repeat count. */
-		void SetTilingFactor(float tilingFactor) override { m_tilingFactor = tilingFactor; }
-
 		/**
 		 * @brief Whether @p other is this object.
 		 * @param other The other texture.

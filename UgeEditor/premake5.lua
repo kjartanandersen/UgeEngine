@@ -13,6 +13,8 @@ project "Uge-Editor"
 		"src/**.cpp"
 	}
 
+	UseUgeManifest()
+
 	includedirs
 	{
 		"%{wks.location}/Uge/thirdparty/spdlog/include",
@@ -21,16 +23,12 @@ project "Uge-Editor"
 		"%{wks.location}/%{IncludeDir.GLM}",
 		"%{wks.location}/%{IncludeDir.ENTT}",
 		"%{wks.location}/%{IncludeDir.FILEWATCH}",
-		"%{wks.location}/%{IncludeDir.IMGUIZMO}",
-		"%{wks.location}/%{IncludeDir.GOOGLETEST}",
-		"%{wks.location}/%{IncludeDir.GOOGLEMOCK}"
+		"%{wks.location}/%{IncludeDir.IMGUIZMO}"
 	}
 
 	links
 	{
-		"Uge",
-		"googletest",
-		"googlemock"
+		"Uge"
 	}
 	
 	buildoptions {"/utf-8"}

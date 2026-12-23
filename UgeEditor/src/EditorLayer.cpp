@@ -44,10 +44,10 @@ namespace Uge
 
 	// The file's path relative to the asset directory, or an empty path if it isn't a .uge
 	// file inside the asset directory.
-	static std::filesystem::path SceneAssetPath(const std::string& filepath)
+	static std::filesystem::path SceneAssetPath(const std::filesystem::path& filepath)
 	{
 		const std::filesystem::path relative = Project::GetRelativePath(filepath);
-		if (relative.empty() || *relative.begin() == ".." || relative.extension() != ".uge")
+		if (relative.empty() || *relative.begin() == ".." || AssetTypeFromExtension(relative) != AssetType::Scene)
 		{
 			return {};
 		}
@@ -155,33 +155,7 @@ namespace Uge
 				}
 			}
 
-			// Timed on its own: the readback waits for the GPU to finish the frame.
-			UG_PROFILE_SCOPE("Entity Picking Readback");
-
-			auto [mx, my] = ImGui::GetMousePos();
-			mx -= m_viewportBounds[0].x;
-			my -= m_viewportBounds[0].y;
-			glm::vec2 viewportSize = m_viewportBounds[1] - m_viewportBounds[0];
-			my = viewportSize.y - my;
-
-			int mouseX = (int)mx;
-			int mouseY = (int)my;
-
-			const auto& fbSpec = m_frameBuffer->GetSpecification();
-			if (mouseX >= 0 && mouseY >= 0 && mouseX < (int)fbSpec.Width && mouseY < (int)fbSpec.Height)
-			{
-				int pixelData = m_frameBuffer->ReadPixel(1, mouseX, mouseY);
-				Entity hoveredEntity =
-					pixelData == -1
-					? Entity()
-					: Entity((entt::entity)pixelData, m_activeScene.get());
-
-				m_hoveredEntity = hoveredEntity ? hoveredEntity : Entity();
-			}
-			else
-			{
-				m_hoveredEntity = Entity();
-			}
+			UpdateHoveredEntity();
 
 			OnOverlayRender();
 
@@ -200,6 +174,53 @@ namespace Uge
 		}
 		m_displayFrameBuffer->Unbind();
 
+	}
+
+	void EditorLayer::UpdateHoveredEntity()
+	{
+		UG_PROFILE_SCOPE("Entity Picking");
+
+		auto [mx, my] = ImGui::GetMousePos();
+		mx -= m_viewportBounds[0].x;
+		my -= m_viewportBounds[0].y;
+		glm::vec2 viewportSize = m_viewportBounds[1] - m_viewportBounds[0];
+		my = viewportSize.y - my;
+
+		int mouseX = (int)mx;
+		int mouseY = (int)my;
+
+		const auto& fbSpec = m_frameBuffer->GetSpecification();
+		if (mouseX < 0 || mouseY < 0 || mouseX >= (int)fbSpec.Width || mouseY >= (int)fbSpec.Height)
+		{
+			ClearHoveredEntity();
+			return;
+		}
+
+		// From a request made in an earlier frame. Until one finishes, the last entity stays.
+		int pixelData = -1;
+		if (m_frameBuffer->TryGetPixel(pixelData))
+		{
+			Entity hoveredEntity =
+				pixelData == -1
+				? Entity()
+				: Entity((entt::entity)pixelData, m_activeScene.get());
+
+			// The entity may have been destroyed since the request.
+			m_hoveredEntity = hoveredEntity ? hoveredEntity : Entity();
+		}
+
+		m_frameBuffer->RequestPixel(1, mouseX, mouseY);
+	}
+
+	void EditorLayer::ClearHoveredEntity()
+	{
+		m_hoveredEntity = {};
+
+		// Null while OnAttach() opens the first project.
+		if (m_frameBuffer)
+		{
+			m_frameBuffer->CancelPixelRequests();
+		}
 	}
 
 	void EditorLayer::OnAttach()
@@ -378,16 +399,25 @@ namespace Uge
 
 					}
 
-					if (ImGui::MenuItem("Save Scene", "Ctrl+S"))
+					// Disabled during Play, when the scene on screen is a copy that is never saved.
+					if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, CanEditScene()))
 					{
 						SaveScene();
 
 					}
+					if (!CanEditScene())
+					{
+						ImGui::SetItemTooltip("Stop Play to save the scene.");
+					}
 
-					if (ImGui::MenuItem("Save Scene As", "Ctrl+Shift+S"))
+					if (ImGui::MenuItem("Save Scene As", "Ctrl+Shift+S", false, CanEditScene()))
 					{
 						SaveSceneAs();
 
+					}
+					if (!CanEditScene())
+					{
+						ImGui::SetItemTooltip("Stop Play to save the scene.");
 					}
 
 					if (ImGui::MenuItem("Exit"))
@@ -403,10 +433,14 @@ namespace Uge
 
 				if (ImGui::BeginMenu("Script"))
 				{
-					if (ImGui::MenuItem("Reload assembly", "Ctrl+R"))
+					// During Play, ReloadAssembly only puts the reload off until Play stops.
+					if (ImGui::MenuItem("Reload assembly", "Ctrl+R", false, CanEditScene()))
 					{
 						ScriptEngine::ReloadAssembly();
-
+					}
+					if (!CanEditScene())
+					{
+						ImGui::SetItemTooltip("Stop Play to reload the scripts.");
 					}
 
 					ImGui::EndMenu();
@@ -525,7 +559,7 @@ namespace Uge
 						case Uge::AssetType::Texture2D:
 							break;
 						case Uge::AssetType::Mesh:
-							if (m_sceneState == SceneState::Edit)
+							if (CanEditScene())
 							{
 								AssetMetadata metadata = Project::GetActive()->GetEditorAssetManager()->GetMetadata(handle);
 								
@@ -549,7 +583,7 @@ namespace Uge
 
 				// Gizmos
 				Entity selectedEntity = m_sceneHierarchyPanel.GetSelectedEntity();
-				if (selectedEntity && m_gizmoType != -1 && m_sceneState == SceneState::Edit)
+				if (selectedEntity && m_gizmoType != -1 && CanEditScene())
 				{
 
 					ImGuizmo::SetOrthographic(false);
@@ -797,7 +831,11 @@ namespace Uge
 				{
 					if (ctrlPressed)
 					{
-						ScriptEngine::ReloadAssembly();
+						// Like the menu item, disabled during Play.
+						if (CanEditScene())
+						{
+							ScriptEngine::ReloadAssembly();
+						}
 					}
 					else
 					{
@@ -882,17 +920,10 @@ namespace Uge
 	bool EditorLayer::OpenProject()
 	{
 
-		std::string filepath = FileDialogs::OpenFile("Uge Project (*.ugproj)\0*.ugproj\0");
+		const std::filesystem::path filepath = FileDialogs::OpenFile("Uge Project (*.ugproj)\0*.ugproj\0",
+			Project::GetActive() ? Project::GetProjectDirectory() : std::filesystem::path());
 
-
-		if (filepath.empty())
-		{
-			return false;
-		}
-		else
-		{
-			return OpenProject(filepath);
-		}
+		return !filepath.empty() && OpenProject(filepath);
 
 	}
 
@@ -928,7 +959,8 @@ namespace Uge
 	void EditorLayer::SaveScene()
 	{
 
-		if (m_sceneState != SceneState::Edit)
+		// The menu item is disabled during Play; this catches Ctrl+S.
+		if (!CanEditScene())
 		{
 
 			UG_WARN("Cannot save scene while in play mode.");
@@ -950,13 +982,14 @@ namespace Uge
 	void EditorLayer::SaveSceneAs()
 	{
 
-		if (m_sceneState != SceneState::Edit)
+		// The menu item is disabled during Play; this catches Ctrl+Shift+S.
+		if (!CanEditScene())
 		{
 			UG_WARN("Cannot save scene while in play mode.");
 			return;
 		}
 
-		std::string filepath = FileDialogs::SaveFile("Uge Scene (*.uge)\0*.uge\0\0");
+		const std::filesystem::path filepath = FileDialogs::SaveFile("Uge Scene (*.uge)\0*.uge\0", Project::GetAssetDirectory());
 
 		if (filepath.empty())
 		{
@@ -975,7 +1008,7 @@ namespace Uge
 		const std::filesystem::path relative = SceneAssetPath(filepath);
 		if (relative.empty())
 		{
-			UG_WARN("Saved {0}, but it isn't in the asset registry: it's outside the asset directory or not a .uge file.", filepath);
+			UG_WARN("Saved {0}, but it isn't in the asset registry: it's outside the asset directory or not a .uge file.", filepath.u8string());
 			return;
 		}
 
@@ -983,7 +1016,6 @@ namespace Uge
 		if (AssetManager::IsAssetHandleValid(handle))
 		{
 			m_editorScenePath = relative; // the same form OpenScene uses
-			m_contentBrowserPanel->RefreshAssetTree();
 		}
 
 	}
@@ -1005,13 +1037,13 @@ namespace Uge
 		m_editorScenePath = std::filesystem::path();
 
 		m_colliderEdgeCache.clear();
-		m_hoveredEntity = {};
+		ClearHoveredEntity();
 
 	}
 
 	void EditorLayer::OpenScene()
 	{
-		const std::string filepath = FileDialogs::OpenFile("Uge Scene (*.uge)\0*.uge\0");
+		const std::filesystem::path filepath = FileDialogs::OpenFile("Uge Scene (*.uge)\0*.uge\0", Project::GetAssetDirectory());
 		if (filepath.empty())
 		{
 			return;
@@ -1021,7 +1053,7 @@ namespace Uge
 		const std::filesystem::path relative = SceneAssetPath(filepath);
 		if (relative.empty())
 		{
-			UG_WARN("Can't open {0}: only a .uge file in the asset directory can be opened.", filepath);
+			UG_WARN("Can't open {0}: only a .uge file in the asset directory can be opened.", filepath.u8string());
 			return;
 		}
 
@@ -1032,7 +1064,6 @@ namespace Uge
 			return;
 		}
 
-		m_contentBrowserPanel->RefreshAssetTree();
 		OpenScene(handle);
 	}
 
@@ -1067,7 +1098,7 @@ namespace Uge
 		m_editorScenePath = Project::GetActive()->GetEditorAssetManager()->GetFilePath(handle);
 
 		m_colliderEdgeCache.clear();
-		m_hoveredEntity = {};
+		ClearHoveredEntity();
 		WarnAboutUnresolvedAssets(m_editorScene, m_editorScenePath);
 
 	}
@@ -1082,6 +1113,10 @@ namespace Uge
 
 		m_sceneHierarchyPanel.SetContext(m_activeScene);
 		m_debugPanel.SetContext(m_activeScene);
+
+		// The hovered entity is in the edited scene. A click before the next pixel is read
+		// from the copy would select an entity of the wrong scene.
+		ClearHoveredEntity();
 
 	}
 
@@ -1102,7 +1137,10 @@ namespace Uge
 
 		m_sceneHierarchyPanel.SetContext(m_activeScene);
 		m_debugPanel.SetContext(m_activeScene);
-	
+
+		// The hovered entity was in the copy, which has just been destroyed.
+		ClearHoveredEntity();
+
 	}
 
 	void EditorLayer::OnScenePause()
@@ -1126,7 +1164,8 @@ namespace Uge
 	void EditorLayer::OnDuplicateEntry()
 	{
 
-		if (m_sceneState != SceneState::Edit)
+		// The copy would go into the edited scene, which isn't the one on screen during Play.
+		if (!CanEditScene())
 		{
 			return;
 		}
@@ -1210,7 +1249,8 @@ namespace Uge
 				std::vector<glm::vec3> vertices, edges;
 				std::vector<uint32_t> indices;
 
-				if (Model::BuildCollisionGeometry(mc.Mesh, vertices, indices)
+				const Ref<Model> model = AssetManager::GetAsset<Model>(mc.Mesh);
+				if (model && model->BuildCollisionGeometry(vertices, indices)
 					&& !ColliderWireframe::BuildEdges(vertices, indices, edges))
 				{
 					UG_WARN("Collider overlay: mesh is too dense to wireframe in full; truncated.");

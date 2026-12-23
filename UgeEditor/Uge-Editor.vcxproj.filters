@@ -43,4 +43,7 @@
     </ClCompile>
     <ClCompile Include="src\UgeEditorApp.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\Uge\src\Platform\Windows\Uge.manifest" />
+  </ItemGroup>
 </Project>

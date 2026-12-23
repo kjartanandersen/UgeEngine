@@ -16,6 +16,9 @@ namespace Uge
 	/**
 	 * @brief A GLFW window's OpenGL context. Init() loads GL through GLAD.
 	 * @ingroup group_platform
+	 *
+	 * Init() ends the process through Uge::ExitWithError if GLAD can't load the functions or
+	 * the context is older than OpenGL 4.5.
 	 */
 	class OpenGLContext : public GraphicsContext
 	{

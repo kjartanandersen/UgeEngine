@@ -134,7 +134,8 @@
  * Bodies are addressed by Uge::PhysicsBodyID, a POD handle rather than a polymorphic
  * object, and are described at creation by a Uge::BodyDesc carrying one or more
  * Uge::ColliderDesc. Nothing outside `Physics/Jolt/` names a Jolt type, so the rest of
- * the engine never needs Jolt's compile defines.
+ * the engine never needs Jolt's compile defines. A convex hull or triangle mesh is a
+ * Uge::PhysicsMeshShape, which Uge::Model builds once and all its colliders share.
  *
  * @warning Uge::PhysicsScene::Step must be driven with a fixed timestep. Uge::Scene keeps
  * an accumulator for exactly this reason; feeding it a raw frame delta makes contacts

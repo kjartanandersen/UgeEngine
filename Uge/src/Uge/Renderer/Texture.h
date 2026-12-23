@@ -104,12 +104,6 @@ namespace Uge
 		virtual bool IsLoaded() const = 0;
 
 		/**
-		 * @brief Sets how many times the texture repeats.
-		 * @param tilingFactor Repeat count.
-		 */
-		virtual void SetTilingFactor(float tilingFactor) = 0;
-
-		/**
 		 * @brief Whether two textures are the same GPU texture.
 		 * @param other The other texture.
 		 * @return `true` if they are.
@@ -152,8 +146,6 @@ namespace Uge
 		std::string m_path; ///< The source file, if any.
 		uint32_t m_width; ///< Width in pixels.
 		uint32_t m_height; ///< Height in pixels.
-
-		float m_tilingFactor = 1.0f; ///< Repeat count.
 
 
 

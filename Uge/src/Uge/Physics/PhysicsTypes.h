@@ -3,6 +3,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+
 namespace Uge
 {
 	/**
@@ -13,7 +17,7 @@ namespace Uge
 	{
 
 		Static		= 0,	///< Never moves.
-		Kinematic	= 1,	///< Moved by code; pushes dynamic bodies and ignores forces.
+		Kinematic	= 1,	///< Follows its entity's transform; pushes dynamic bodies and ignores forces.
 		Dynamic		= 2		///< Moved by the simulation: gravity, forces and collisions.
 
 	};
@@ -25,6 +29,20 @@ namespace Uge
 		Moving = 1, ///< Anything that can move.
 		Count  = 2  ///< Number of layers.
 	};
+
+	/**
+	 * @brief A layer's name, as the editor shows it.
+	 * @param layer The layer.
+	 * @return The name, or `"Unknown"` for a value that isn't a layer, which a scene file can hold.
+	 * @ingroup group_physics
+	 */
+	constexpr const char* PhysicsLayerToString(PhysicsLayer layer)
+	{
+		constexpr const char* names[] = { "Static", "Moving" };
+		static_assert(std::size(names) == (size_t)PhysicsLayer::Count, "Every layer needs a name here, in the enum's order");
+
+		return layer < PhysicsLayer::Count ? names[(size_t)layer] : "Unknown";
+	}
 
 	/** @brief Bit mask of Uge::PhysicsLayer values, for filtering queries. */
 	using PhysicsLayerMask = uint32_t;
@@ -52,12 +70,29 @@ namespace Uge
 
 	};
 
+	/**
+	 * @brief The smallest collider radius or half extent, in metres.
+	 *
+	 * Jolt rejects a sphere or capsule radius of 0 or less, and a negative half extent.
+	 * Uge::Scene::OnRuntimeStart raises a smaller value to this one, with a warning.
+	 */
+	constexpr float MinColliderSize = 0.001f;
+
+	/**
+	 * @brief The smallest collider density, in kg/m^3.
+	 *
+	 * A body with a mass of `0` takes its mass from its colliders' volume and density, and
+	 * Jolt needs a positive mass for every body that can move. Uge::Scene::OnRuntimeStart
+	 * raises a smaller value to this one, with a warning.
+	 */
+	constexpr float MinColliderDensity = 0.001f;
+
 	/** @brief A collider's surface properties. */
 	struct PhysicsMaterial
 	{
-		float Friction = 0.2f;    ///< Friction coefficient; `0` is frictionless.
+		float Friction = 0.2f;    ///< Friction coefficient, `0` or more; `0` is frictionless.
 		float Restitution = 0.0f; ///< Bounciness from `0` to `1`.
-		float Density = 1000.0f;  ///< In kg/m^3, for deriving mass from volume.
+		float Density = 1000.0f;  ///< In kg/m^3, for deriving mass from volume; at least Uge::MinColliderDensity.
 	};
 
 	/** @brief A ray hit from Uge::PhysicsScene::CastRay. */

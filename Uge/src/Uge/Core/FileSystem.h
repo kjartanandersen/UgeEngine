@@ -7,6 +7,8 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
+#include <string_view>
 
 #include "Uge/Core/Buffer.h"
 
@@ -37,6 +39,18 @@ namespace Uge
 		 * @return `true` if the file exists afterwards.
 		 */
 		static bool CreateEmptyFile(const std::filesystem::path& filepath);
+
+		/**
+		 * @brief Writes a text file without truncating the old one first.
+		 * @param filepath File to write.
+		 * @param contents The whole new contents.
+		 * @param error Receives the reason when the write fails. Can be null.
+		 * @return `false` if the file wasn't replaced.
+		 *
+		 * Writes `<filepath>.tmp`, then renames it over the file. On a failure the
+		 * temporary file is removed and the old file is left as it was.
+		 */
+		static bool WriteTextFile(const std::filesystem::path& filepath, std::string_view contents, std::string* error = nullptr);
 
 	};
 

@@ -1,6 +1,6 @@
 /**
  * @file Utf8.h
- * @brief Decoding UTF-8 text into code points.
+ * @brief Converting between UTF-8 text and code points.
  * @ingroup group_core
  */
 
@@ -8,10 +8,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 /**
- * @brief Decodes UTF-8 one code point at a time.
+ * @brief Decodes UTF-8 one code point at a time, and encodes code points.
  * @ingroup group_core
  */
 namespace Uge::Utf8
@@ -36,5 +37,14 @@ namespace Uge::Utf8
 	 * are skipped whole. Each gives one replacement character.
 	 */
 	uint32_t DecodeNext(std::string_view text, size_t& offset);
+
+	/**
+	 * @brief Encodes one code point.
+	 * @param codepoint The code point.
+	 * @return One to four bytes of UTF-8. A surrogate (U+D800 to U+DFFF) or a value above
+	 * U+10FFFF is encoded as Uge::Utf8::ReplacementCharacter.
+	 * @ingroup group_core
+	 */
+	std::string Encode(uint32_t codepoint);
 
 }

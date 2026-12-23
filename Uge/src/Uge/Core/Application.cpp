@@ -11,7 +11,7 @@
 #include "Uge/Core/Input.h"
 #include "Uge/Core/KeyCodes.h"
 
-#include <GLFW/glfw3.h>
+#include "Uge/Utils/PlatformUtils.h"
 
 namespace Uge
 {
@@ -69,18 +69,23 @@ namespace Uge
 	{
 		UG_PROFILE_FUNCTION();
 
+		// The first frame is timed from here; the clock started when the window was created.
+		m_lastFrameTime = Time::GetTime();
+
 		while (m_running)
 		{
 			UG_PROFILE_SCOPE("RunLoop");
 
-			float time = (float)glfwGetTime();			// Platform::GetTime
-			Timestep timestep = time - m_lastFrameTime;
+			// Subtracted in double, so the frame time keeps its precision however long the
+			// application has run.
+			const double time = Time::GetTime();
+			Timestep timestep = (float)(time - m_lastFrameTime);
 			m_lastFrameTime = time;
 
 			// Ends the previous frame's profiling and records its duration.
 			FrameProfiler::BeginFrame(timestep.GetMilliseconds());
 
-			ExecuteMainThreadQueue();
+			m_mainThreadQueue.Execute();
 
 			if (!m_minimized)
 			{
@@ -136,13 +141,9 @@ namespace Uge
 
 	}
 
-	void Application::SubmitToMainThreadQueue(const std::function<void()> func)
+	void Application::SubmitToMainThreadQueue(std::function<void()> func)
 	{
-		std::scoped_lock<std::mutex> lock(m_mainThreadQueueMutex);
-
-		m_mainThreadQueue.emplace_back(func);
-		
-		
+		m_mainThreadQueue.Submit(std::move(func));
 	}
 
 	bool Application::OnWindowClose(WindowCloseEvent& e)
@@ -171,20 +172,6 @@ namespace Uge
 		m_minimized = false;
 		Renderer::OnWindowResize(e.GetWidth(), e.GetHeight());
 		return false;
-	}
-
-	void Application::ExecuteMainThreadQueue()
-	{
-
-		std::scoped_lock<std::mutex> lock(m_mainThreadQueueMutex);
-
-		for (auto& func : m_mainThreadQueue)
-		{
-			func();
-		}
-
-		m_mainThreadQueue.clear();
-
 	}
 
 	void Application::PushLayer(Layer* layer)

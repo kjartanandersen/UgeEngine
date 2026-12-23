@@ -10,6 +10,8 @@
 
 namespace Uge
 {
+	struct ScriptFieldInstance;
+
 	/**
 	 * @brief The entity tree and the properties of the selected entity's components.
 	 * @ingroup group_editor
@@ -79,6 +81,34 @@ namespace Uge
 
 	};
 
+	/**
+	 * @brief Draws the widget for one script field's value, as the Script component's
+	 * properties do.
+	 * @param name The field's name, shown as the label.
+	 * @param value The value, edited in place. Its `Field.Type` picks the widget: a drag box
+	 * for a number or vector, a checkbox for a `Bool`, a text box for a `Char` or `String`,
+	 * and for an `Entity` a slot that takes an entity dragged from the hierarchy. `None`
+	 * draws nothing.
+	 * @param scene The scene an `Entity` field refers into, for the entity's name.
+	 * @return `true` if the user changed the value this frame.
+	 * @ingroup group_editor
+	 */
+	bool DrawScriptField(const std::string& name, ScriptFieldInstance& value, Scene& scene);
 
+	/**
+	 * @brief Draws a component's reference to an asset: a button with the asset's file name,
+	 * a button that clears the reference, and the label.
+	 * @param label The label. It is also the slot's ID, so it must be unique in the component.
+	 * @param handle The asset, edited in place; `0` for none. A handle that names no asset of
+	 * type @p expected is shown as missing, and can be cleared.
+	 * @param expected The type of asset the slot takes. One dragged from the content browser
+	 * and dropped here replaces @p handle; an asset of another type is refused with a warning.
+	 * @return `true` if the user changed @p handle this frame.
+	 * @ingroup group_editor
+	 *
+	 * The asset that was replaced or cleared stays loaded. For a mesh, pass the old handle to
+	 * Scene::ReleaseMeshIfUnused().
+	 */
+	bool DrawAssetSlot(const char* label, AssetHandle& handle, AssetType expected);
 
 }

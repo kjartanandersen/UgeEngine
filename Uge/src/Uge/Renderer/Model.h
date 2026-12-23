@@ -38,6 +38,7 @@ class aiMatrix4x4t;
 namespace Uge
 {
 	class Material;
+	class PhysicsMeshShape;
 
 	/**
 	 * @brief A model imported with assimp: submeshes and their materials.
@@ -147,15 +148,25 @@ namespace Uge
 		static void EndScene();
 
 		/**
-		 * @brief Joins all of a model's submeshes into one triangle list.
-		 * @param mesh The model's handle.
+		 * @brief Joins all the submeshes into one triangle list.
 		 * @param outVertices Cleared, then given the positions in model space.
 		 * @param outIndices Cleared, then given the triangle indices.
 		 * @return `true` if there is at least one triangle.
 		 */
-		static bool BuildCollisionGeometry(AssetHandle mesh,
-			std::vector<glm::vec3>& outVertices,
-			std::vector<uint32_t>& outIndices);
+		bool BuildCollisionGeometry(std::vector<glm::vec3>& outVertices,
+			std::vector<uint32_t>& outIndices) const;
+
+		/**
+		 * @brief The shape for a mesh collider with this model, in model space.
+		 * @param convex `true` for a convex hull, `false` for a triangle mesh.
+		 * @return The shape, or null if none can be built.
+		 * @pre Physics::Init() has run.
+		 *
+		 * The first call builds it, which takes long for a large model. The model keeps it
+		 * for the next Play and for other colliders; a model doesn't change after the
+		 * import, so neither does its shape.
+		 */
+		Ref<PhysicsMeshShape> GetCollisionShape(bool convex) const;
 
 	private:
 		void ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform);
@@ -179,6 +190,10 @@ namespace Uge
 		std::string m_path;
 
 		MeshAssetMetadata m_meshMetadata;
+
+		// Built by GetCollisionShape(); null until then.
+		mutable Ref<PhysicsMeshShape> m_convexHull;
+		mutable Ref<PhysicsMeshShape> m_triangleMesh;
 
 		/**
 		 * @brief A blended submesh queued for EndScene(). Valid only until the pass ends.

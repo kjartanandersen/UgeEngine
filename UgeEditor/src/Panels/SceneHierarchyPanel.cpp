@@ -1,6 +1,7 @@
 #include <ugpch.h>
 #include "SceneHierarchyPanel.h"
 
+#include "Uge/Core/Utf8.h"
 #include "Uge/Scripting/ScriptEngine.h"
 #include "Uge/Utils/PlatformUtils.h"
 #include "Uge/UI/UI.h"
@@ -25,12 +26,249 @@ namespace Uge
 
 	// The X, Y and Z button font; null until the editor sets one.
 	static ImFont* s_boldFont = nullptr;
-	
+
+	// The drag-and-drop payload of an entity dragged from the hierarchy: its UUID.
+	static constexpr const char* s_entityPayload = "SCENE_ENTITY";
+
+	// A drag box for a script field stored as T.
+	template<typename T>
+	static bool DragScriptNumber(const char* label, ScriptFieldInstance& value, ImGuiDataType dataType, float speed)
+	{
+		T number = value.GetValue<T>();
+		if (!ImGui::DragScalar(label, dataType, &number, speed))
+		{
+			return false;
+		}
+
+		value.SetValue(number);
+		return true;
+	}
+
+	bool DrawScriptField(const std::string& name, ScriptFieldInstance& value, Scene& scene)
+	{
+		const char* label = name.c_str();
+		bool changed = false;
+
+		// Keeps a field's widgets apart from the component's own, whatever the field is called.
+		ImGui::PushID(label);
+
+		switch (value.Field.Type)
+		{
+			case ScriptFieldType::None:
+				break;
+
+			case ScriptFieldType::Float:  changed = DragScriptNumber<float>(label, value, ImGuiDataType_Float, dragSpeed); break;
+			case ScriptFieldType::Double: changed = DragScriptNumber<double>(label, value, ImGuiDataType_Double, dragSpeed); break;
+			case ScriptFieldType::Byte:   changed = DragScriptNumber<int8_t>(label, value, ImGuiDataType_S8, 1.0f); break;
+			case ScriptFieldType::UByte:  changed = DragScriptNumber<uint8_t>(label, value, ImGuiDataType_U8, 1.0f); break;
+			case ScriptFieldType::Short:  changed = DragScriptNumber<int16_t>(label, value, ImGuiDataType_S16, 1.0f); break;
+			case ScriptFieldType::UShort: changed = DragScriptNumber<uint16_t>(label, value, ImGuiDataType_U16, 1.0f); break;
+			case ScriptFieldType::Int:    changed = DragScriptNumber<int32_t>(label, value, ImGuiDataType_S32, 1.0f); break;
+			case ScriptFieldType::UInt:   changed = DragScriptNumber<uint32_t>(label, value, ImGuiDataType_U32, 1.0f); break;
+			case ScriptFieldType::Long:   changed = DragScriptNumber<int64_t>(label, value, ImGuiDataType_S64, 1.0f); break;
+			case ScriptFieldType::ULong:  changed = DragScriptNumber<uint64_t>(label, value, ImGuiDataType_U64, 1.0f); break;
+
+			case ScriptFieldType::Vector2:
+			{
+				glm::vec2 vector = value.GetValue<glm::vec2>();
+				if (ImGui::DragFloat2(label, glm::value_ptr(vector), dragSpeed))
+				{
+					value.SetValue(vector);
+					changed = true;
+				}
+				break;
+			}
+			case ScriptFieldType::Vector3:
+			{
+				glm::vec3 vector = value.GetValue<glm::vec3>();
+				if (ImGui::DragFloat3(label, glm::value_ptr(vector), dragSpeed))
+				{
+					value.SetValue(vector);
+					changed = true;
+				}
+				break;
+			}
+			case ScriptFieldType::Vector4:
+			{
+				glm::vec4 vector = value.GetValue<glm::vec4>();
+				if (ImGui::DragFloat4(label, glm::value_ptr(vector), dragSpeed))
+				{
+					value.SetValue(vector);
+					changed = true;
+				}
+				break;
+			}
+
+			case ScriptFieldType::Bool:
+			{
+				bool checked = value.GetValue<bool>();
+				if (ImGui::Checkbox(label, &checked))
+				{
+					value.SetValue(checked);
+					changed = true;
+				}
+				break;
+			}
+
+			case ScriptFieldType::Char:
+			{
+				// Shown as UTF-8, with 0 as empty text. Clicking selects the character, so typing
+				// replaces it; the last character typed is kept.
+				const uint16_t character = value.GetValue<uint16_t>();
+				std::string text = character != 0 ? Utf8::Encode(character) : std::string();
+				if (ImGui::InputText(label, &text, ImGuiInputTextFlags_AutoSelectAll))
+				{
+					uint32_t typed = 0;
+					for (size_t offset = 0; offset < text.size(); )
+					{
+						typed = Utf8::DecodeNext(text, offset);
+					}
+
+					// A C# char is one UTF-16 code unit, which can't hold a character above U+FFFF.
+					if (typed <= 0xFFFF)
+					{
+						value.SetValue((uint16_t)typed);
+						changed = true;
+					}
+				}
+				break;
+			}
+
+			case ScriptFieldType::String:
+			{
+				std::string text = value.GetString();
+				if (ImGui::InputText(label, &text))
+				{
+					value.SetString(std::move(text));
+					changed = true;
+				}
+				break;
+			}
+
+			case ScriptFieldType::Entity:
+			{
+				const UUID entityID = value.GetValue<UUID>();
+				std::string target = "None";
+				if ((uint64_t)entityID != 0)
+				{
+					Entity entity = scene.GetEntityByUUID(entityID);
+					target = entity ? entity.GetName() : fmt::format("Missing ({})", (uint64_t)entityID);
+				}
+
+				// Room for the clear button, so the label lines up with the other fields.
+				const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+				float slotWidth = ImGui::CalcItemWidth();
+				if ((uint64_t)entityID != 0)
+				{
+					slotWidth -= ImGui::GetFrameHeight() + spacing;
+				}
+
+				// "###" fixes the ID, so an entity name can't change it.
+				ImGui::Button((target + "###Slot").c_str(), ImVec2(slotWidth, 0.0f));
+				if (ImGui::IsItemHovered())
+				{
+					ImGui::SetTooltip("Drag an entity here from the hierarchy");
+				}
+				if (ImGui::BeginDragDropTarget())
+				{
+					const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(s_entityPayload);
+					if (payload && payload->DataSize == sizeof(UUID))
+					{
+						value.SetValue(*(const UUID*)payload->Data);
+						changed = true;
+					}
+					ImGui::EndDragDropTarget();
+				}
+
+				if ((uint64_t)entityID != 0)
+				{
+					ImGui::SameLine(0.0f, spacing);
+					if (ImGui::Button("X", ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+					{
+						value.SetValue(UUID(0));
+						changed = true;
+					}
+				}
+
+				ImGui::SameLine(0.0f, spacing);
+				ImGui::TextUnformatted(label);
+				break;
+			}
+		}
+
+		ImGui::PopID();
+		return changed;
+	}
+
+	bool DrawAssetSlot(const char* label, AssetHandle& handle, AssetType expected)
+	{
+		std::string name = "None";
+		if (handle != 0)
+		{
+			// An unknown handle has type None.
+			name = AssetManager::GetAssetType(handle) == expected
+				? Project::GetActive()->GetEditorAssetManager()->GetFilePath(handle).filename().u8string()
+				: fmt::format("Missing ({})", (uint64_t)handle);
+		}
+
+		ImVec2 nameSize = ImGui::CalcTextSize(name.c_str());
+		nameSize.x += 20.0f;
+
+		bool changed = false;
+
+		// Keeps the buttons apart from the component's other slots.
+		ImGui::PushID(label);
+
+		// "###" fixes the ID, so a file name can't change it.
+		ImGui::Button((name + "###Slot").c_str(), nameSize);
+		if (ImGui::BeginDragDropTarget())
+		{
+			const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM");
+			if (payload && payload->DataSize == sizeof(AssetHandle))
+			{
+				const AssetHandle dropped = *(const AssetHandle*)payload->Data;
+				const AssetType type = AssetManager::GetAssetType(dropped);
+				if (type != expected)
+				{
+					UG_WARN("The {0} slot takes an asset of type {1}, not {2}.", label,
+						AssetTypeToString(expected), AssetTypeToString(type));
+				}
+				else if (dropped != handle)
+				{
+					handle = dropped;
+					changed = true;
+				}
+			}
+			ImGui::EndDragDropTarget();
+		}
+
+		if (handle != 0)
+		{
+			ImGui::SameLine();
+
+			const float buttonSize = ImGui::GetFrameHeight();
+			if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
+			{
+				handle = 0;
+				changed = true;
+			}
+		}
+
+		ImGui::SameLine();
+		ImGui::TextUnformatted(label);
+
+		ImGui::PopID();
+		return changed;
+	}
+
+	// Three drag boxes with X, Y and Z buttons that set resetValue. With minValue below
+	// maxValue, dragged and typed values stay between them.
 	static bool DrawVec3Control(const std::string& label, glm::vec3& values,
-		float resetValue = 0.0f, float columnWidth = 100.0f)
+		float resetValue = 0.0f, float minValue = 0.0f, float maxValue = 0.0f, float columnWidth = 100.0f)
 	{
 
 		ImFont* boldFont = s_boldFont; // null keeps the current font
+		const ImGuiSliderFlags clampFlags = minValue < maxValue ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None;
 
 
 		bool hasChanged = false;
@@ -60,7 +298,7 @@ namespace Uge
 		ImGui::PopFont();
 
 		ImGui::SameLine();
-		if (ImGui::DragFloat("##X", &values.x, dragSpeed, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##X", &values.x, dragSpeed, minValue, maxValue, "%.2f", clampFlags))
 		{
 			hasChanged = true;
 		}
@@ -81,7 +319,7 @@ namespace Uge
 		ImGui::PopFont();
 
 		ImGui::SameLine();
-		if (ImGui::DragFloat("##Y", &values.y, dragSpeed, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##Y", &values.y, dragSpeed, minValue, maxValue, "%.2f", clampFlags))
 		{
 			hasChanged = true;
 		}
@@ -102,7 +340,7 @@ namespace Uge
 		ImGui::PopFont();
 
 		ImGui::SameLine();
-		if (ImGui::DragFloat("##Z", &values.z, dragSpeed, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##Z", &values.z, dragSpeed, minValue, maxValue, "%.2f", clampFlags))
 		{
 			hasChanged = true;
 		}
@@ -115,6 +353,18 @@ namespace Uge
 		ImGui::PopID();
 		return hasChanged;
 
+	}
+
+	// A collider's friction, restitution and density, under a collapsing header. Dragged and
+	// typed values stay within what Jolt accepts.
+	static void DrawPhysicsMaterial(PhysicsMaterial& material)
+	{
+		if (ImGui::CollapsingHeader("Physics Material"))
+		{
+			ImGui::DragFloat("Friction", &material.Friction, 0.01f, 0.0f, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragFloat("Restitution", &material.Restitution, 0.01f, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragFloat("Density", &material.Density, 10.0f, MinColliderDensity, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+		}
 	}
 
 	template<typename T, typename UIFunction>
@@ -305,6 +555,16 @@ namespace Uge
 			m_selectionContext = entity;
 
 		}
+
+		// Dropped on an Entity field of a script.
+		if (ImGui::BeginDragDropSource())
+		{
+			const UUID entityID = entity.GetUUID();
+			ImGui::SetDragDropPayload(s_entityPayload, &entityID, sizeof(UUID));
+			ImGui::TextUnformatted(tag.c_str());
+			ImGui::EndDragDropSource();
+		}
+
 		bool entityDeleted = false;
 		if (ImGui::BeginPopupContextItem())
 		{
@@ -342,20 +602,7 @@ namespace Uge
 		if (entity.HasComponent<TagComponent>())
 		{
 
-			auto& tag = entity.GetComponent<TagComponent>().Tag;
-
-
-
-			char buffer[256];
-			memset(buffer ,0, sizeof(buffer));
-			strcpy_s(buffer, sizeof(buffer), tag.c_str());
-
-			if (ImGui::InputText("##Tag", buffer, sizeof(buffer))) 
-			{
-				
-				tag = std::string(buffer);
-
-			}
+			ImGui::InputText("##Tag", &entity.GetComponent<TagComponent>().Tag);
 
 		}
 
@@ -520,18 +767,13 @@ namespace Uge
 
 				bool scriptClassExists = ScriptEngine::EntityClassExists(component.ClassName);
 
-				static char buffer[64];
-				strcpy_s(buffer, sizeof(buffer), component.ClassName.c_str());
-
 				UI::ScopedStyleColor textColor(ImGuiCol_Text, ImVec4(0.9f, 0.2f, 0.3f, 1.0f), !scriptClassExists);
 
 
-				if (ImGui::InputText("Class", buffer, sizeof(buffer)))
+				if (ImGui::InputText("Class", &component.ClassName))
 				{
-					component.ClassName = buffer;
-				
+					// scriptClassExists is about the name before the edit.
 					return;
-
 				}
 
 
@@ -543,24 +785,14 @@ namespace Uge
 					Ref<ScriptInstance> scriptInstance = ScriptEngine::GetEntityScriptInstance(entity.GetUUID());
 					if (scriptInstance)
 					{
-						const auto& fields = scriptInstance->GetScriptClass()->GetFields();
-
-						for (const auto& [name, field] : fields)
+						// Read from the script object every frame, and written back when changed.
+						for (const auto& [name, field] : scriptInstance->GetScriptClass()->GetFields())
 						{
-
-							if (field.Type == ScriptFieldType::Float)
+							ScriptFieldInstance value;
+							if (scriptInstance->GetFieldValue(name, value) && DrawScriptField(name, value, *scene))
 							{
-
-								float data = scriptInstance->GetFieldValue<float>(name);
-								if (ImGui::DragFloat(name.c_str(), &data, 0.1f))
-								{
-
-									scriptInstance->SetFieldValue(name, data);
-
-								}
-
+								scriptInstance->SetFieldValue(name, value);
 							}
-
 						}
 					}
 					else
@@ -582,43 +814,29 @@ namespace Uge
 
 						ScriptFieldMap& entityFields = *ScriptEngine::GetScriptFieldMap(entity.GetUUID()); // Not null: a class exists, so the engine is initialized.
 
-
 						for (const auto& [name, field] : fields)
 						{
-							// A value stored for the field.
-							if (entityFields.find(name) != entityFields.end())
+							if (field.Type == ScriptFieldType::None)
 							{
-								ScriptFieldInstance& scriptField = entityFields[name];
-								if (field.Type == ScriptFieldType::Float)
-								{
-
-									float data = scriptField.GetValue<float>();
-									if (ImGui::DragFloat(name.c_str(), &data, 0.1f))
-									{
-										scriptField.SetValue<float>(data);
-									}
-
-								}
-							}
-							else
-							{
-
-								if (field.Type == ScriptFieldType::Float)
-								{
-
-									float data = 0.0f;
-									if (ImGui::DragFloat(name.c_str(), &data, 0.1f))
-									{
-										ScriptFieldInstance& fieldInstance = entityFields[name];
-										fieldInstance.Field = field;
-										fieldInstance.SetValue<float>(data);
-									}
-
-								}
+								continue;
 							}
 
+							// The stored value, edited in place.
+							auto it = entityFields.find(name);
+							if (it != entityFields.end() && it->second.Field.Type == field.Type)
+							{
+								DrawScriptField(name, it->second, *scene);
+								continue;
+							}
 
-
+							// No stored value, or one of another type after a reload: shows zero, and
+							// what the user enters is stored.
+							ScriptFieldInstance value;
+							value.Field = field;
+							if (DrawScriptField(name, value, *scene))
+							{
+								entityFields[name] = std::move(value);
+							}
 						}
 					}
 
@@ -638,76 +856,9 @@ namespace Uge
 
 					}
 
-					// Texture
-					
-					std::string label = "None";
-					bool isTextureValid = false;
-					if (component.Texture != 0)
-					{
-						if (AssetManager::IsAssetHandleValid(component.Texture) && AssetManager::GetAssetType(component.Texture) == AssetType::Texture2D)
-						{
-							const auto& metadata = Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Texture);
-							label = metadata.FilePath.filename().string();
-							isTextureValid = true;
-						}
-						else
-						{
-							label = fmt::format("Missing ({})", (uint64_t)component.Texture);
-						}
-					}
+					DrawAssetSlot("Texture", component.Texture, AssetType::Texture2D);
 
-					ImVec2 BtnLabelSize = ImGui::CalcTextSize(label.c_str());
-					BtnLabelSize.x += 20.0f;
-					float btnLabelWidth = glm::max<float>(100.0f, BtnLabelSize.x);
-
-
-					ImGui::Button(label.c_str(), BtnLabelSize);
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-						{
-
-							AssetHandle handle = *(AssetHandle*)payload->Data;
-
-							// TODO: validate
-							if (AssetManager::GetAssetType(handle) == AssetType::Texture2D)
-							{
-								component.Texture = handle;
-
-							}
-							else
-							{
-								UG_CORE_WARN("Wrong Asset Type!");
-							}
-
-							
-						}
-						ImGui::EndDragDropTarget();
-
-					}
-					if (isTextureValid)
-					{
-
-						ImGui::SameLine();
-
-						ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-						float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-						if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-						{
-							component.Texture = 0;
-						}
-					}
-
-
-					ImGui::SameLine();
-					ImGui::Text("Texture");
-
-					// Tiling Factor
-					if (ImGui::DragFloat("Tiling Factor", &component.TilingFactor, 0.1f, 0.0f, 100.0f))
-					{
-
-						// component.Texture->SetTilingFactor(component.TilingFactor);
-					}
+					ImGui::DragFloat("Tiling Factor", &component.TilingFactor, 0.1f, 0.0f, 100.0f);
 				});
 
 #pragma endregion
@@ -716,67 +867,13 @@ namespace Uge
 
 			DrawComponent<MeshComponent>("Mesh", entity, true, [scene = m_context](auto& component)
 				{
-					std::string label = "None";
-					bool isMeshValid = false;
-					if (component.Mesh != 0)
+					const AssetHandle previous = component.Mesh;
+					if (DrawAssetSlot("Mesh", component.Mesh, AssetType::Mesh))
 					{
-						if (AssetManager::IsAssetHandleValid(component.Mesh) && AssetManager::GetAssetType(component.Mesh) == AssetType::Mesh)
-						{
-							const auto& metadata = Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Mesh);
-							label = metadata.FilePath.filename().string();
-							isMeshValid = true;
-						}
-						else
-						{
-							label = fmt::format("Missing ({})", (uint64_t)component.Mesh);
-						}
+						scene->ReleaseMeshIfUnused(previous);
 					}
 
-					ImVec2 BtnLabelSize = ImGui::CalcTextSize(label.c_str());
-					BtnLabelSize.x += 20.0f;
-
-					ImGui::Button(label.c_str(), BtnLabelSize);
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-						{
-							AssetHandle handle = *(AssetHandle*)payload->Data;
-
-							if (AssetManager::GetAssetType(handle) == AssetType::Mesh)
-							{
-								// The previous model is released if nothing else uses it.
-								AssetHandle previous = component.Mesh;
-								component.Mesh = handle;
-								if (previous != handle)
-								{
-									scene->ReleaseMeshIfUnused(previous);
-								}
-							}
-							else
-							{
-								UG_CORE_WARN("Wrong Asset Type!");
-							}
-						}
-						ImGui::EndDragDropTarget();
-					}
-
-					if (isMeshValid)
-					{
-						ImGui::SameLine();
-
-						ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-						float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-						if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-						{
-							AssetHandle mesh = component.Mesh;
-							component.Mesh = 0;
-							scene->ReleaseMeshIfUnused(mesh);
-						}
-					}
-
-					ImGui::SameLine();
-					ImGui::Text("Mesh");
-
+					const bool isMeshValid = AssetManager::GetAssetType(component.Mesh) == AssetType::Mesh;
 					ImGui::Text("Status: %s", isMeshValid ? "Loaded" : "No model");
 				});
 
@@ -786,63 +883,11 @@ namespace Uge
 
 			DrawComponent<SkyLightComponent>("Sky Light", entity, true, [](auto& component)
 				{
-					std::string label = "None";
-					bool isEnvironmentValid = false;
-					if (component.Environment != 0)
-					{
-						if (AssetManager::IsAssetHandleValid(component.Environment)
-							&& AssetManager::GetAssetType(component.Environment) == AssetType::Environment)
-						{
-							const auto& metadata =
-								Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Environment);
-							label = metadata.FilePath.filename().string();
-							isEnvironmentValid = true;
-						}
-						else
-						{
-							label = fmt::format("Missing ({})", (uint64_t)component.Environment);
-						}
-					}
-
-					ImVec2 btnLabelSize = ImGui::CalcTextSize(label.c_str());
-					btnLabelSize.x += 20.0f;
-
-					ImGui::Button(label.c_str(), btnLabelSize);
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-						{
-							AssetHandle handle = *(AssetHandle*)payload->Data;
-
-							if (AssetManager::GetAssetType(handle) == AssetType::Environment)
-							{
-								component.Environment = handle;
-							}
-							else
-							{
-								UG_CORE_WARN("Wrong Asset Type!");
-							}
-						}
-						ImGui::EndDragDropTarget();
-					}
-
-					if (isEnvironmentValid)
-					{
-						ImGui::SameLine();
-
-						ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-						float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-						if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-						{
-							component.Environment = 0;
-						}
-					}
-
-					ImGui::SameLine();
-					ImGui::Text("Environment");
+					DrawAssetSlot("Environment", component.Environment, AssetType::Environment);
 
 					ImGui::DragFloat("Intensity", &component.Intensity, 0.05f, 0.0f, 20.0f);
 
+					const bool isEnvironmentValid = AssetManager::GetAssetType(component.Environment) == AssetType::Environment;
 					ImGui::Text("Status: %s", isEnvironmentValid ? "Loaded" : "No environment");
 				});
 
@@ -899,16 +944,14 @@ namespace Uge
 					ImGui::EndCombo();
 				}
 
-				const char* layerStrings[] = { "Static", "Moving" };
-				const char* currentLayer = layerStrings[(int)component.Layer];
-
-				if (ImGui::BeginCombo("Layer", currentLayer))
+				if (ImGui::BeginCombo("Layer", PhysicsLayerToString(component.Layer)))
 				{
 					for (int i = 0; i < (int)PhysicsLayer::Count; i++)
 					{
-						bool selected = currentLayer == layerStrings[i];
-						if (ImGui::Selectable(layerStrings[i], selected))
-							component.Layer = (PhysicsLayer)i;
+						const PhysicsLayer layer = (PhysicsLayer)i;
+						const bool selected = component.Layer == layer;
+						if (ImGui::Selectable(PhysicsLayerToString(layer), selected))
+							component.Layer = layer;
 						if (selected)
 							ImGui::SetItemDefaultFocus();
 					}
@@ -933,17 +976,10 @@ namespace Uge
 
 				}
 
-				if (DrawVec3Control("HalfExtents", component.HalfExtents))
-				{
+				DrawVec3Control("HalfExtents", component.HalfExtents,
+					BoxColliderComponent().HalfExtents.x, MinColliderSize, FLT_MAX);
 
-				}
-
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 
@@ -961,14 +997,9 @@ namespace Uge
 
 				}
 
-				ImGui::DragFloat("Radius", &component.Radius, dragSpeed, dragSpeed);
+				ImGui::DragFloat("Radius", &component.Radius, dragSpeed, MinColliderSize, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 
@@ -986,15 +1017,11 @@ namespace Uge
 
 				}
 
-				ImGui::DragFloat("Radius", &component.Radius, dragSpeed);
-				ImGui::DragFloat("Half Height", &component.HalfHeight, dragSpeed);
+				ImGui::DragFloat("Radius", &component.Radius, dragSpeed, MinColliderSize, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+				// 0 makes a sphere.
+				ImGui::DragFloat("Half Height", &component.HalfHeight, dragSpeed, 0.0f, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 
@@ -1004,76 +1031,21 @@ namespace Uge
 
 #pragma region MeshColliderComponent
 
-			DrawComponent<MeshColliderComponent>("Mesh Collider", entity, true, [](auto& component)
+			DrawComponent<MeshColliderComponent>("Mesh Collider", entity, true, [scene = m_context](auto& component)
 			{
 
-				std::string label = "None";
-				bool isMeshValid = false;
-				if (component.Mesh != 0)
+				const AssetHandle previous = component.Mesh;
+				if (DrawAssetSlot("Mesh Collider", component.Mesh, AssetType::Mesh))
 				{
-					if (AssetManager::IsAssetHandleValid(component.Mesh)
-						&& AssetManager::GetAssetType(component.Mesh) == AssetType::Mesh)
-					{
-						const auto& metadata =
-							Project::GetActive()->GetEditorAssetManager()->GetMetadata(component.Mesh);
-						label = metadata.FilePath.filename().string();
-						isMeshValid = true;
-					}
-					else
-					{
-						
-						label = fmt::format("Missing ({})", (uint64_t)component.Mesh);
-					}
+					scene->ReleaseMeshIfUnused(previous);
 				}
-
-				ImVec2 btnLabelSize = ImGui::CalcTextSize(label.c_str());
-				btnLabelSize.x += 20.0f;
-
-				ImGui::Button(label.c_str(), btnLabelSize);
-				if (ImGui::BeginDragDropTarget())
-				{
-					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
-					{
-						AssetHandle handle = *(AssetHandle*)payload->Data;
-
-						if (AssetManager::GetAssetType(handle) == AssetType::Mesh)
-						{
-							component.Mesh = handle;
-						}
-						else
-						{
-							UG_CORE_WARN("Wrong Asset Type!");
-						}
-					}
-					ImGui::EndDragDropTarget();
-				}
-
-				if (isMeshValid)
-				{
-					ImGui::SameLine();
-
-					ImVec2 xLabelSize = ImGui::CalcTextSize("X");
-					float buttonSize = xLabelSize.y + ImGui::GetStyle().FramePadding.y * 2.0f;
-					if (ImGui::Button("X", ImVec2(buttonSize, buttonSize)))
-					{
-						component.Mesh = 0;
-					}
-				}
-
-				ImGui::SameLine();
-				ImGui::Text("Mesh Collider");
 
 				DrawVec3Control("Offset", component.Offset);
 
 				ImGui::Checkbox("Is Convex", &component.Convex);
 
 
-				if (ImGui::CollapsingHeader("Physics Material"))
-				{
-					ImGui::DragFloat("Friction", &component.Material.Friction, dragSpeed);
-					ImGui::DragFloat("Restitution", &component.Material.Restitution, dragSpeed);
-					ImGui::DragFloat("Density", &component.Material.Density, dragSpeed);
-				}
+				DrawPhysicsMaterial(component.Material);
 
 				ImGui::Checkbox("Is Trigger", &component.IsTrigger);
 

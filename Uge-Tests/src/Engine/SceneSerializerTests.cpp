@@ -17,6 +17,9 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <limits>
+#include <type_traits>
+#include <vector>
 
 using Uge::Entity;
 using Uge::Project;
@@ -91,7 +94,7 @@ TEST_F(SceneSerializerTest, PreservesTransforms)
 	Uge::TransformComponent& transform = entity.GetComponent<Uge::TransformComponent>();
 	transform.Translation = glm::vec3(1.5f, -2.25f, 3.0f);
 	transform.Rotation = glm::vec3(0.1f, 0.2f, 0.3f);
-	transform.Scale = glm::vec3(2.0f, 0.5f, 1.0f);
+	transform.Scale = glm::vec3(2.0f, 0.5f, 1.5f);
 
 	Uge::Ref<Scene> loaded = RoundTrip();
 
@@ -102,21 +105,27 @@ TEST_F(SceneSerializerTest, PreservesTransforms)
 	EXPECT_NEAR(result.Translation.x, 1.5f, 1e-5f);
 	EXPECT_NEAR(result.Translation.y, -2.25f, 1e-5f);
 	EXPECT_NEAR(result.Translation.z, 3.0f, 1e-5f);
+	EXPECT_NEAR(result.Rotation.x, 0.1f, 1e-5f);
 	EXPECT_NEAR(result.Rotation.y, 0.2f, 1e-5f);
+	EXPECT_NEAR(result.Rotation.z, 0.3f, 1e-5f);
 	EXPECT_NEAR(result.Scale.x, 2.0f, 1e-5f);
 	EXPECT_NEAR(result.Scale.y, 0.5f, 1e-5f);
+	EXPECT_NEAR(result.Scale.z, 1.5f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, PreservesCameraSettings)
 {
 	Entity entity = m_scene->CreateEntity("Camera");
 	Uge::CameraComponent& camera = entity.AddComponent<Uge::CameraComponent>();
-	camera.Primary = true;
+	camera.Primary = false; // The default is true.
 	camera.FixedAspectRatio = true;
 	camera.Cam.SetProjectionType(Uge::SceneCamera::ProjectionType::Perspective);
 	camera.Cam.SetPerspVerticalFOV(70.0f);
 	camera.Cam.SetPerspNearClip(0.25f);
 	camera.Cam.SetPerspFarClip(750.0f);
+	camera.Cam.SetOrthoSize(12.5f);
+	camera.Cam.SetOrthoNearClip(-3.0f);
+	camera.Cam.SetOrthoFarClip(4.5f);
 
 	Uge::Ref<Scene> loaded = RoundTrip();
 
@@ -125,12 +134,15 @@ TEST_F(SceneSerializerTest, PreservesCameraSettings)
 	ASSERT_TRUE(restored.HasComponent<Uge::CameraComponent>());
 
 	const Uge::CameraComponent& result = restored.GetComponent<Uge::CameraComponent>();
-	EXPECT_TRUE(result.Primary);
+	EXPECT_FALSE(result.Primary);
 	EXPECT_TRUE(result.FixedAspectRatio);
 	EXPECT_EQ(result.Cam.GetProjectionType(), Uge::SceneCamera::ProjectionType::Perspective);
 	EXPECT_NEAR(result.Cam.GetPerspVerticalFOV(), 70.0f, 1e-3f);
 	EXPECT_NEAR(result.Cam.GetPerspNearClip(), 0.25f, 1e-5f);
 	EXPECT_NEAR(result.Cam.GetPerspFarClip(), 750.0f, 1e-3f);
+	EXPECT_NEAR(result.Cam.GetOrthoSize(), 12.5f, 1e-5f);
+	EXPECT_NEAR(result.Cam.GetOrthoNearClip(), -3.0f, 1e-5f);
+	EXPECT_NEAR(result.Cam.GetOrthoFarClip(), 4.5f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, PreservesSpriteRenderers)
@@ -194,7 +206,7 @@ TEST_F(SceneSerializerTest, PreservesTextComponents)
 	text.TextString = "Hello, Uge";
 	text.Kerning = 0.5f;
 	text.LineSpacing = 1.25f;
-	text.Color = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+	text.Color = glm::vec4(1.0f, 0.0f, 0.5f, 0.75f);
 
 	Uge::Ref<Scene> loaded = RoundTrip();
 
@@ -206,6 +218,10 @@ TEST_F(SceneSerializerTest, PreservesTextComponents)
 	EXPECT_EQ(result.TextString, "Hello, Uge");
 	EXPECT_NEAR(result.Kerning, 0.5f, 1e-5f);
 	EXPECT_NEAR(result.LineSpacing, 1.25f, 1e-5f);
+	EXPECT_NEAR(result.Color.r, 1.0f, 1e-5f);
+	EXPECT_NEAR(result.Color.g, 0.0f, 1e-5f);
+	EXPECT_NEAR(result.Color.b, 0.5f, 1e-5f);
+	EXPECT_NEAR(result.Color.a, 0.75f, 1e-5f);
 }
 
 TEST_F(SceneSerializerTest, PreservesEveryEntityInTheScene)
@@ -233,6 +249,47 @@ TEST_F(SceneSerializerTest, ComponentsAreNotAddedToEntitiesThatDidNotHaveThem)
 	EXPECT_FALSE(restored.HasComponent<Uge::CameraComponent>());
 	EXPECT_FALSE(restored.HasComponent<Uge::SpriteRendererComponent>());
 	EXPECT_FALSE(restored.HasComponent<Uge::MeshComponent>());
+}
+
+namespace
+{
+	/** @brief Adds each component type in the group that the entity doesn't have yet. */
+	template<typename... Component>
+	void AddEveryComponent(Uge::ComponentGroup<Component...>, Entity entity)
+	{
+		([&]()
+		{
+			if (!entity.HasComponent<Component>())
+			{
+				entity.AddComponent<Component>();
+			}
+		}(), ...);
+	}
+
+	/** @brief Checks that the entity has each component type in the group but a native script. */
+	template<typename... Component>
+	void ExpectEverySavedComponent(Uge::ComponentGroup<Component...>, Entity entity)
+	{
+		([&]()
+		{
+			// A native script is a C++ type bound in code, which a file can't name.
+			const bool saved = !std::is_same_v<Component, Uge::NativeScriptComponent>;
+			EXPECT_EQ(entity.HasComponent<Component>(), saved) << typeid(Component).name();
+		}(), ...);
+	}
+}
+
+TEST_F(SceneSerializerTest, EveryComponentTypeButNativeScriptIsSaved)
+{
+	Entity entity = m_scene->CreateEntity("Everything");
+	AddEveryComponent(Uge::AllComponents{}, entity);
+
+	Uge::Ref<Scene> loaded = RoundTrip();
+	ASSERT_TRUE(m_deserialized);
+
+	Entity restored = loaded->FindEntityByName("Everything");
+	ASSERT_TRUE(restored);
+	ExpectEverySavedComponent(Uge::AllComponents{}, restored);
 }
 
 TEST_F(SceneSerializerTest, TheSceneIsNamedAfterItsPathRelativeToTheContentRoot)
@@ -318,6 +375,37 @@ TEST_F(SceneSerializerTest, AMistypedValueFailsTheLoadWithoutThrowing)
 	bool result = true;
 	EXPECT_NO_THROW({ result = SceneSerializer(loaded).DeSerialize(path); });
 	EXPECT_FALSE(result);
+}
+
+TEST_F(SceneSerializerTest, ANumberOutsideItsEnumKeepsTheDefault)
+{
+	// 257 is Moving if it is cut to the byte that holds a layer.
+	const std::filesystem::path path = m_project.WriteAssetFile("Scenes/BadEnums.uge",
+		"Scene: BadEnums\n"
+		"Entities:\n"
+		"  - Entity: 7\n"
+		"    TagComponent:\n"
+		"      Tag: Box\n"
+		"    CameraComponent:\n"
+		"      Camera:\n"
+		"        ProjectionType: -1\n"
+		"    RigidbodyComponent:\n"
+		"      BodyType: 3\n"
+		"      Layer: 257\n"
+		"      Mass: 5\n");
+
+	Uge::Ref<Scene> loaded = Uge::CreateRef<Scene>();
+	ASSERT_TRUE(SceneSerializer(loaded).DeSerialize(path));
+
+	Entity restored = loaded->FindEntityByName("Box");
+	ASSERT_TRUE(restored);
+	EXPECT_EQ(restored.GetComponent<Uge::CameraComponent>().Cam.GetProjectionType(),
+		Uge::CameraComponent().Cam.GetProjectionType());
+
+	const Uge::RigidbodyComponent& body = restored.GetComponent<Uge::RigidbodyComponent>();
+	EXPECT_EQ(body.Type, Uge::BodyType::Dynamic);
+	EXPECT_EQ(body.Layer, Uge::PhysicsLayer::Moving);
+	EXPECT_EQ(body.Mass, 5.0f);
 }
 
 TEST_F(SceneSerializerTest, AScriptComponentWithAnUnknownClassStillSaves)
@@ -524,6 +612,49 @@ TEST_F(SceneSerializerTest, PreservesSkyLights)
 	EXPECT_NEAR(result.Intensity, 2.5f, 1e-5f);
 }
 
+TEST_F(SceneSerializerTest, AMissingKeyKeepsTheDefault)
+{
+	// Rotation, Scale, the Camera map, Kerning and Color are all left out.
+	const std::filesystem::path path = m_project.WriteAssetFile("Scenes/Sparse.uge",
+		"Scene: Sparse\n"
+		"Entities:\n"
+		"  - Entity: 11\n"
+		"    TagComponent:\n"
+		"      Tag: Sparse\n"
+		"    TransformComponent:\n"
+		"      Translation: [1, 2, 3]\n"
+		"    CameraComponent:\n"
+		"      FixedAspectRatio: true\n"
+		"    TextComponent:\n"
+		"      TextString: Hi\n");
+
+	Uge::Ref<Scene> loaded = Uge::CreateRef<Scene>();
+	ASSERT_TRUE(SceneSerializer(loaded).DeSerialize(path));
+
+	Entity restored = loaded->FindEntityByName("Sparse");
+	ASSERT_TRUE(restored);
+
+	const Uge::TransformComponent defaultTransform;
+	const Uge::TransformComponent& transform = restored.GetComponent<Uge::TransformComponent>();
+	ExpectSameVector(transform.Translation, { 1.0f, 2.0f, 3.0f });
+	ExpectSameVector(transform.Rotation, defaultTransform.Rotation);
+	ExpectSameVector(transform.Scale, defaultTransform.Scale);
+
+	ASSERT_TRUE(restored.HasComponent<Uge::CameraComponent>());
+	const Uge::SceneCamera defaultCamera;
+	const Uge::CameraComponent& camera = restored.GetComponent<Uge::CameraComponent>();
+	EXPECT_TRUE(camera.FixedAspectRatio);
+	EXPECT_TRUE(camera.Primary);
+	EXPECT_EQ(camera.Cam.GetProjectionType(), defaultCamera.GetProjectionType());
+	EXPECT_NEAR(camera.Cam.GetOrthoSize(), defaultCamera.GetOrthoSize(), 1e-5f);
+
+	ASSERT_TRUE(restored.HasComponent<Uge::TextComponent>());
+	const Uge::TextComponent& text = restored.GetComponent<Uge::TextComponent>();
+	EXPECT_EQ(text.TextString, "Hi");
+	EXPECT_NEAR(text.Kerning, 0.0f, 1e-5f);
+	EXPECT_NEAR(text.Color.a, 1.0f, 1e-5f);
+}
+
 TEST_F(SceneSerializerTest, AScriptComponentWithNoClassKeepsItsEmptyName)
 {
 	// A script component with no class yet survives a round trip.
@@ -593,7 +724,128 @@ TEST_F(SceneSerializerTest, AScriptWhoseClassIsMissingKeepsItsFieldValues)
 	EXPECT_FLOAT_EQ(speed->second.GetValue<float>(), 2.5f);
 }
 
-TEST_F(SceneSerializerTest, AFieldValueOfATypeThatCantBeSavedIsLeftOut)
+namespace
+{
+	/** @brief Stores a field value for an entity, as the editor does. */
+	template<typename T>
+	void StoreField(Uge::ScriptFieldMap& fields, const std::string& name, Uge::ScriptFieldType type, T value)
+	{
+		Uge::ScriptFieldInstance& field = fields[name];
+		field.Field.Name = name;
+		field.Field.Type = type;
+		if constexpr (std::is_same_v<T, std::string>)
+		{
+			field.SetString(value);
+		}
+		else
+		{
+			field.SetValue(value);
+		}
+	}
+
+	/** @brief A string field's value that YAML could read as something else. */
+	const std::vector<std::string> s_awkwardStrings = {
+		"", "Hello, world", "~", "null", "true", "123", "line one\nline two", "  padded  ",
+		"# not a comment", "key: value", "- item", "'single' \"double\"", "\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80",
+	};
+}
+
+TEST_F(SceneSerializerTest, EveryScriptFieldTypeKeepsItsValue)
+{
+	if (std::filesystem::exists("mono/lib"))
+	{
+		GTEST_SKIP() << "Mono's runtime is in the working directory; run the tests from the repo root.";
+	}
+	ScopedScriptEngine scriptEngine;
+	using Uge::ScriptFieldType;
+
+	Entity entity = m_scene->CreateEntityWithUUID(Uge::UUID(42), "Player");
+	entity.AddComponent<Uge::ScriptComponent>().ClassName = "Game.Player";
+
+	Uge::ScriptFieldMap* fields = Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(42));
+	ASSERT_NE(fields, nullptr);
+
+	StoreField(*fields, "Float", ScriptFieldType::Float, 2.5f);
+	StoreField(*fields, "Double", ScriptFieldType::Double, 0.1 + 0.2);
+	StoreField(*fields, "Bool", ScriptFieldType::Bool, true);
+	StoreField(*fields, "Byte", ScriptFieldType::Byte, (int8_t)-128);
+	StoreField(*fields, "UByte", ScriptFieldType::UByte, (uint8_t)255);
+	StoreField(*fields, "Short", ScriptFieldType::Short, (int16_t)-32768);
+	StoreField(*fields, "UShort", ScriptFieldType::UShort, (uint16_t)65535);
+	StoreField(*fields, "Int", ScriptFieldType::Int, (int32_t)-2147483647 - 1);
+	StoreField(*fields, "UInt", ScriptFieldType::UInt, (uint32_t)4294967295u);
+	StoreField(*fields, "Long", ScriptFieldType::Long, std::numeric_limits<int64_t>::min());
+	StoreField(*fields, "ULong", ScriptFieldType::ULong, std::numeric_limits<uint64_t>::max());
+	StoreField(*fields, "Vector2", ScriptFieldType::Vector2, glm::vec2(1.5f, -2.0f));
+	StoreField(*fields, "Vector3", ScriptFieldType::Vector3, glm::vec3(1.0f, 2.0f, 3.25f));
+	StoreField(*fields, "Vector4", ScriptFieldType::Vector4, glm::vec4(-1.0f, 0.5f, 8.0f, 16.0f));
+	StoreField(*fields, "Entity", ScriptFieldType::Entity, Uge::UUID(0xDEADBEEFCAFEull));
+	StoreField(*fields, "NoEntity", ScriptFieldType::Entity, Uge::UUID(0));
+	StoreField(*fields, "CharAscii", ScriptFieldType::Char, (uint16_t)'A');
+	StoreField(*fields, "CharDigit", ScriptFieldType::Char, (uint16_t)'5');
+	StoreField(*fields, "CharAccent", ScriptFieldType::Char, (uint16_t)0xE9);
+	StoreField(*fields, "CharEuro", ScriptFieldType::Char, (uint16_t)0x20AC);
+	StoreField(*fields, "CharNull", ScriptFieldType::Char, (uint16_t)0);
+	for (size_t i = 0; i < s_awkwardStrings.size(); i++)
+	{
+		StoreField(*fields, "String" + std::to_string(i), ScriptFieldType::String, s_awkwardStrings[i]);
+	}
+
+	const std::filesystem::path path = Project::GetAssetFileSystemPath("Scenes/Fields.uge");
+	std::filesystem::create_directories(path.parent_path());
+	ASSERT_TRUE(SceneSerializer(m_scene).Serialize(path));
+
+	// Restart the engine, so the values come from the file.
+	Uge::ScriptEngine::Shutdown();
+	Uge::ScriptEngine::Init();
+
+	Uge::Ref<Scene> loaded = Uge::CreateRef<Scene>();
+	ASSERT_TRUE(SceneSerializer(loaded).DeSerialize(path));
+
+	fields = Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(42));
+	ASSERT_NE(fields, nullptr);
+
+	auto field = [&](const std::string& name, ScriptFieldType type) -> const Uge::ScriptFieldInstance&
+	{
+		static const Uge::ScriptFieldInstance missing;
+		auto it = fields->find(name);
+		EXPECT_NE(it, fields->end()) << name;
+		if (it == fields->end())
+		{
+			return missing;
+		}
+		EXPECT_EQ(it->second.Field.Type, type) << name;
+		return it->second;
+	};
+
+	EXPECT_EQ(field("Float", ScriptFieldType::Float).GetValue<float>(), 2.5f);
+	EXPECT_EQ(field("Double", ScriptFieldType::Double).GetValue<double>(), 0.1 + 0.2);
+	EXPECT_EQ(field("Bool", ScriptFieldType::Bool).GetValue<bool>(), true);
+	EXPECT_EQ(field("Byte", ScriptFieldType::Byte).GetValue<int8_t>(), -128);
+	EXPECT_EQ(field("UByte", ScriptFieldType::UByte).GetValue<uint8_t>(), 255);
+	EXPECT_EQ(field("Short", ScriptFieldType::Short).GetValue<int16_t>(), -32768);
+	EXPECT_EQ(field("UShort", ScriptFieldType::UShort).GetValue<uint16_t>(), 65535);
+	EXPECT_EQ(field("Int", ScriptFieldType::Int).GetValue<int32_t>(), -2147483647 - 1);
+	EXPECT_EQ(field("UInt", ScriptFieldType::UInt).GetValue<uint32_t>(), 4294967295u);
+	EXPECT_EQ(field("Long", ScriptFieldType::Long).GetValue<int64_t>(), std::numeric_limits<int64_t>::min());
+	EXPECT_EQ(field("ULong", ScriptFieldType::ULong).GetValue<uint64_t>(), std::numeric_limits<uint64_t>::max());
+	EXPECT_EQ(field("Vector2", ScriptFieldType::Vector2).GetValue<glm::vec2>(), glm::vec2(1.5f, -2.0f));
+	EXPECT_EQ(field("Vector3", ScriptFieldType::Vector3).GetValue<glm::vec3>(), glm::vec3(1.0f, 2.0f, 3.25f));
+	EXPECT_EQ(field("Vector4", ScriptFieldType::Vector4).GetValue<glm::vec4>(), glm::vec4(-1.0f, 0.5f, 8.0f, 16.0f));
+	EXPECT_EQ((uint64_t)field("Entity", ScriptFieldType::Entity).GetValue<Uge::UUID>(), 0xDEADBEEFCAFEull);
+	EXPECT_EQ((uint64_t)field("NoEntity", ScriptFieldType::Entity).GetValue<Uge::UUID>(), 0u);
+	EXPECT_EQ(field("CharAscii", ScriptFieldType::Char).GetValue<uint16_t>(), 'A');
+	EXPECT_EQ(field("CharDigit", ScriptFieldType::Char).GetValue<uint16_t>(), '5');
+	EXPECT_EQ(field("CharAccent", ScriptFieldType::Char).GetValue<uint16_t>(), 0xE9);
+	EXPECT_EQ(field("CharEuro", ScriptFieldType::Char).GetValue<uint16_t>(), 0x20AC);
+	EXPECT_EQ(field("CharNull", ScriptFieldType::Char).GetValue<uint16_t>(), 0);
+	for (size_t i = 0; i < s_awkwardStrings.size(); i++)
+	{
+		EXPECT_EQ(field("String" + std::to_string(i), ScriptFieldType::String).GetString(), s_awkwardStrings[i]) << i;
+	}
+}
+
+TEST_F(SceneSerializerTest, AFieldValueOfAnUnknownTypeIsLeftOut)
 {
 	if (std::filesystem::exists("mono/lib"))
 	{
@@ -606,16 +858,8 @@ TEST_F(SceneSerializerTest, AFieldValueOfATypeThatCantBeSavedIsLeftOut)
 
 	Uge::ScriptFieldMap* fields = Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(42));
 	ASSERT_NE(fields, nullptr);
-
-	Uge::ScriptFieldInstance& speed = (*fields)["Speed"];
-	speed.Field.Name = "Speed";
-	speed.Field.Type = Uge::ScriptFieldType::Float;
-	speed.SetValue(2.5f);
-
-	// String values can't be saved yet.
-	Uge::ScriptFieldInstance& title = (*fields)["Title"];
-	title.Field.Name = "Title";
-	title.Field.Type = Uge::ScriptFieldType::String;
+	StoreField(*fields, "Speed", Uge::ScriptFieldType::Float, 2.5f);
+	StoreField(*fields, "Unsupported", Uge::ScriptFieldType::None, 0);
 
 	const std::filesystem::path path = Project::GetAssetFileSystemPath("Scenes/Fields.uge");
 	std::filesystem::create_directories(path.parent_path());
@@ -624,7 +868,39 @@ TEST_F(SceneSerializerTest, AFieldValueOfATypeThatCantBeSavedIsLeftOut)
 	std::ifstream in(path);
 	const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	EXPECT_NE(text.find("Speed"), std::string::npos);
-	EXPECT_EQ(text.find("Title"), std::string::npos);
+	EXPECT_EQ(text.find("Unsupported"), std::string::npos);
+}
+
+TEST_F(SceneSerializerTest, ACharAboveUFFFFReadsAsTheReplacementCharacter)
+{
+	if (std::filesystem::exists("mono/lib"))
+	{
+		GTEST_SKIP() << "Mono's runtime is in the working directory; run the tests from the repo root.";
+	}
+	ScopedScriptEngine scriptEngine;
+
+	// A C# char is one UTF-16 code unit, and U+1F600 needs two.
+	const std::filesystem::path path = m_project.WriteAssetFile("Scenes/Char.uge",
+		"Scene: Char\n"
+		"Entities:\n"
+		"  - Entity: 42\n"
+		"    TagComponent:\n"
+		"      Tag: Player\n"
+		"    ScriptComponent:\n"
+		"      ClassName: Game.Player\n"
+		"      ScriptFields:\n"
+		"        - Name: Letter\n"
+		"          Type: Char\n"
+		"          Data: \"\xF0\x9F\x98\x80\"\n");
+
+	Uge::Ref<Scene> opened = Uge::CreateRef<Scene>();
+	ASSERT_TRUE(SceneSerializer(opened).DeSerialize(path));
+
+	Uge::ScriptFieldMap* fields = Uge::ScriptEngine::GetScriptFieldMap(Uge::UUID(42));
+	ASSERT_NE(fields, nullptr);
+	auto letter = fields->find("Letter");
+	ASSERT_NE(letter, fields->end());
+	EXPECT_EQ(letter->second.GetValue<uint16_t>(), 0xFFFD);
 }
 
 TEST_F(SceneSerializerTest, SavingIntoAMissingFolderFails)

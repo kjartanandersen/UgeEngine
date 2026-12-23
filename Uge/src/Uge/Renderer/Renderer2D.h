@@ -76,9 +76,10 @@ namespace Uge
 		 * @param transform Model matrix.
 		 * @param texture The texture.
 		 * @param tintColor Multiplied with the texture.
+		 * @param tilingFactor How many times the texture repeats across the quad.
 		 * @param entityID The entity, for mouse picking; `-1` for none.
 		 */
-		static void DrawQuad(const glm::mat4& transform, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);
+		static void DrawQuad(const glm::mat4& transform, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), float tilingFactor = 1.0f, int entityID = -1);
 
 		/**
 		 * @brief Draws a quad in a colour.
@@ -100,16 +101,18 @@ namespace Uge
 		 * @param size Width and height.
 		 * @param texture The texture.
 		 * @param tintColor Multiplied with the texture.
+		 * @param tilingFactor How many times the texture repeats across the quad.
 		 */
-		static void DrawQuad(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f));
+		static void DrawQuad(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), float tilingFactor = 1.0f);
 		/**
 		 * @brief Draws a textured quad.
 		 * @param position Centre; z orders it against other quads.
 		 * @param size Width and height.
 		 * @param texture The texture.
 		 * @param tintColor Multiplied with the texture.
+		 * @param tilingFactor How many times the texture repeats across the quad.
 		 */
-		static void DrawQuad(const glm::vec3& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f));
+		static void DrawQuad(const glm::vec3& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), float tilingFactor = 1.0f);
 		/**
 		 * @brief Draws a quad with part of a texture atlas.
 		 * @param position Centre; z is `0`.
@@ -150,8 +153,9 @@ namespace Uge
 		 * @param size Width and height.
 		 * @param texture The texture.
 		 * @param tintColor Multiplied with the texture.
+		 * @param tilingFactor How many times the texture repeats across the quad.
 		 */
-		static void DrawRotatedQuad(const glm::vec2& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f));
+		static void DrawRotatedQuad(const glm::vec2& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), float tilingFactor = 1.0f);
 		/**
 		 * @brief Draws a rotated textured quad.
 		 * @param position Centre; z orders it against other quads.
@@ -159,8 +163,9 @@ namespace Uge
 		 * @param size Width and height.
 		 * @param texture The texture.
 		 * @param tintColor Multiplied with the texture.
+		 * @param tilingFactor How many times the texture repeats across the quad.
 		 */
-		static void DrawRotatedQuad(const glm::vec3& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f));
+		static void DrawRotatedQuad(const glm::vec3& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), float tilingFactor = 1.0f);
 		/**
 		 * @brief Draws a rotated quad with part of a texture atlas.
 		 * @param position Centre; z is `0`.
@@ -239,6 +244,19 @@ namespace Uge
 	private:
 		static void StartBatch();
 		static void NextBatch();
+
+		/**
+		 * @brief Writes a quad's four vertices into the batch. Every quad overload draws through
+		 * this. Draws the batch first if it is full.
+		 * @param transform Model matrix of the unit quad.
+		 * @param color RGBA colour, multiplied with the texture.
+		 * @param textureCoords The four corners' texture coordinates, anticlockwise from the lower left.
+		 * @param texture The texture; null for none.
+		 * @param tilingFactor How many times the texture repeats across the quad.
+		 * @param entityID The entity, for mouse picking; `-1` for none.
+		 */
+		static void SubmitQuad(const glm::mat4& transform, const glm::vec4& color, const glm::vec2* textureCoords,
+			const Ref<Texture2D>& texture, float tilingFactor, int entityID);
 
 		/**
 		 * @brief A texture's slot in the batch. Adds the texture, drawing the batch first if

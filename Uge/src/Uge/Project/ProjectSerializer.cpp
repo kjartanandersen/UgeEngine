@@ -53,7 +53,8 @@ namespace Uge
 	bool ProjectSerializer::Deserialize(const std::filesystem::path& filepath)
 	{
 		// yaml-cpp throws a YAML::Exception for a missing or unreadable file, malformed
-		// YAML, a subscript into a scalar or a value of the wrong type. Each returns false.
+		// YAML, a subscript into a scalar or a value of the wrong type. A path that isn't
+		// valid UTF-8 throws a std::system_error. Each returns false.
 		try
 		{
 			YAML::Node data = YAML::LoadFile(filepath.string());
@@ -103,7 +104,7 @@ namespace Uge
 			m_project->GetConfig() = config;
 			return true;
 		}
-		catch (const YAML::Exception& e)
+		catch (const std::exception& e)
 		{
 			UG_CORE_ERROR("Failed to load .ugproj file {0}\n	{1}", filepath.string(), e.what());
 			return false;

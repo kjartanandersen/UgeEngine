@@ -18,8 +18,9 @@ namespace UgeTests
 	 * @brief Gives each test its own ImGui context, with no backend.
 	 *
 	 * ImGui asserts on unbalanced `Begin`/`End`, leaked style and ID pushes, and unclosed
-	 * tables, so drawing a panel here checks its structure. Nothing can be clicked, so only
-	 * the panel's idle path runs.
+	 * tables, so drawing a panel here checks its structure. No input arrives by itself; a
+	 * test that needs some queues it with `ImGuiIO`'s `Add...Event` functions, or activates a
+	 * widget by its ID with `ImGui::ActivateItemByID`.
 	 */
 	class HeadlessImGuiTest : public ::testing::Test
 	{

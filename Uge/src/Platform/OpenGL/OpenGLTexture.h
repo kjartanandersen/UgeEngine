@@ -45,8 +45,6 @@ namespace Uge
 
 		virtual bool IsLoaded() const override { return m_isLoaded; }
 
-		virtual void SetTilingFactor(float tilingFactor) override { m_tilingFactor = tilingFactor; }
-
 
 		virtual bool operator==(const Texture& other) const override 
 		{ 

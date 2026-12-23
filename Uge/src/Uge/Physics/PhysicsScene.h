@@ -48,14 +48,36 @@ namespace Uge
         virtual uint64_t GetUserData(PhysicsBodyID body) const = 0;
 
         /**
-         * @brief Moves a body without resolving collisions.
+         * @brief Teleports a body, without resolving collisions or changing its velocity.
          * @param body The body.
          * @param position World position.
          * @param rotation World rotation.
          *
-         * For kinematic bodies; it can push a dynamic body into a wall.
+         * To move a kinematic body, use MoveKinematic(): a teleported one doesn't carry or
+         * push the bodies it touches.
          */
         virtual void SetTransform(PhysicsBodyID body, const glm::vec3& position, const glm::quat& rotation) = 0;
+
+        /**
+         * @brief Gives a kinematic body the velocity that takes it to a pose in the next step.
+         * @param body The body; ignored unless it is kinematic.
+         * @param position World position to reach.
+         * @param rotation World rotation to reach.
+         * @param deltaTime The length of the next Step().
+         *
+         * Call it before every step, even when the body should stay where it is: a body keeps
+         * its velocity until it is given another. A body already at the pose is stopped, and
+         * can go to sleep.
+         */
+        virtual void MoveKinematic(PhysicsBodyID body, const glm::vec3& position, const glm::quat& rotation, float deltaTime) = 0;
+
+        /**
+         * @brief Whether a body is awake.
+         * @param body The body.
+         * @return `false` for a static or sleeping body. A body that has been still for about
+         * half a second goes to sleep, except a trigger.
+         */
+        virtual bool IsActive(PhysicsBodyID body) const = 0;
 
         /**
          * @brief A body's world transform.

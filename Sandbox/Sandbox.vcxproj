@@ -95,6 +95,9 @@
     </Link>
     <ProjectReference>
     </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>../Uge/src/Platform/Windows/Uge.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -122,6 +125,9 @@
     </Link>
     <ProjectReference>
     </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>../Uge/src/Platform/Windows/Uge.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Dist|x64'">
     <ClCompile>
@@ -147,6 +153,9 @@
     </Link>
     <ProjectReference>
     </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>../Uge/src/Platform/Windows/Uge.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="src\ParticleSystem.h" />
@@ -159,6 +168,9 @@
     <ClCompile Include="src\Sandbox2D.cpp" />
     <ClCompile Include="src\Sandbox3D.cpp" />
     <ClCompile Include="src\SandboxApp.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\Uge\src\Platform\Windows\Uge.manifest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Uge\Uge.vcxproj">

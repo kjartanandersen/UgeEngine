@@ -22,19 +22,21 @@ struct VertexOutput
 {
 	vec4 Color;
 	vec2 TexCoord;
-	float TexIndex;
 	float TilingFactor;
 };
 layout (location = 0) out VertexOutput Output;
+// Flat, because the fragment stage truncates it to a slot: interpolated, 1.0 can arrive as
+// 0.9999999 and sample slot 0.
+layout (location = 3) out flat float v_TexIndex;
 layout (location = 4) out flat int v_EntityID;
 
-			
+
 void main()
 {
 	Output.Color = a_Color;
 	Output.TexCoord = a_TexCoord;
-	Output.TexIndex = a_TexIndex;
 	Output.TilingFactor = a_TilingFactor;
+	v_TexIndex = a_TexIndex;
 	v_EntityID = a_EntityID;
 	gl_Position = u_ViewProjection  * vec4(a_Position, 1.0);
 
@@ -54,11 +56,11 @@ struct VertexOutput
 {
 	vec4 Color;
 	vec2 TexCoord;
-	float TexIndex;
 	float TilingFactor;
 };
 
 layout (location = 0) in VertexOutput Input;
+layout (location = 3) in flat float v_TexIndex;
 layout (location = 4) in flat int v_EntityID;
 
 
@@ -69,7 +71,7 @@ vec4 getTexColor()
 {
 
 vec4 texColor = Input.Color;
-	switch(int(Input.TexIndex))
+	switch(int(v_TexIndex))
 	{
 		case 0: texColor *= texture(u_Textures[  0],   Input.TexCoord * Input.TilingFactor); break;
 		case 1: texColor *= texture(u_Textures[  1],   Input.TexCoord * Input.TilingFactor); break;

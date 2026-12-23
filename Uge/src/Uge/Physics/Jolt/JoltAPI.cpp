@@ -1,6 +1,7 @@
 #include "ugpch.h"
 #include "JoltAPI.h"
 
+#include "Uge/Physics/Jolt/JoltMeshShape.h"
 #include "Uge/Physics/Jolt/JoltScene.h"
 #include "Uge/Physics/Jolt/JoltData.h"
 
@@ -113,6 +114,13 @@ namespace Uge
 	{
 		UG_CORE_ASSERT(s_joltData, "JoltAPI::Init() has not been called!");
 		return CreateScope<JoltScene>(desc);
+	}
+
+	Ref<PhysicsMeshShape> JoltAPI::CreateMeshShape(const std::vector<glm::vec3>& vertices,
+		const std::vector<uint32_t>& indices, bool convex)
+	{
+		UG_CORE_ASSERT(s_joltData, "JoltAPI::Init() has not been called!");
+		return JoltMeshShape::Build(vertices, indices, convex);
 	}
 
 	JoltData& GetJoltData()

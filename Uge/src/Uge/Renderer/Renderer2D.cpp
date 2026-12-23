@@ -341,179 +341,63 @@ namespace Uge
 		return m_data.LineWidth;
 	}
 
+	// The unit quad's texture coordinates, in the order of Renderer2DData::VertexPositions.
+	static constexpr glm::vec2 s_unitQuadTexCoords[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+
+	// A quad of the given size, centred on the position.
+	static glm::mat4 QuadTransform(const glm::vec3& position, const glm::vec2& size)
+	{
+		return glm::translate(glm::mat4(1.0f), position)
+			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
+	}
+
+	// A quad of the given size, centred on the position and turned about z.
+	static glm::mat4 QuadTransform(const glm::vec3& position, float rotation, const glm::vec2& size)
+	{
+		return glm::translate(glm::mat4(1.0f), position)
+			* glm::rotate(glm::mat4(1.0f), rotation, { 0.0f, 0.0f, 1.0f })
+			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
+	}
+
 	void Renderer2D::DrawQuad(const glm::vec2& position, const glm::vec2& size, const glm::vec4& color)
 	{
-
-		DrawQuad({ position.x, position.y, 0.0f }, size, color );
-
-
+		DrawQuad({ position.x, position.y, 0.0f }, size, color);
 	}
 
 	void Renderer2D::DrawQuad(const glm::vec3& position, const glm::vec2& size, const glm::vec4& color)
 	{
-		
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
-			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
-
-		DrawQuad(transform, color);
-
-
+		DrawQuad(QuadTransform(position, size), color);
 	}
 
-	void Renderer2D::DrawQuad(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor)
+	void Renderer2D::DrawQuad(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor, float tilingFactor)
 	{
+		DrawQuad({ position.x, position.y, 0.0f }, size, texture, tintColor, tilingFactor);
+	}
 
-		DrawQuad({ position.x, position.y, 0.0f }, size, texture, tintColor);
-
+	void Renderer2D::DrawQuad(const glm::vec3& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor, float tilingFactor)
+	{
+		DrawQuad(QuadTransform(position, size), texture, tintColor, tilingFactor);
 	}
 
 	void Renderer2D::DrawQuad(const glm::vec2& position, const glm::vec2& size, const Ref<SubTexture2D>& subTexture, const glm::vec4& tintColor)
 	{
-
 		DrawQuad({ position.x, position.y, 0.0f }, size, subTexture, tintColor);
-
-
 	}
 
 	void Renderer2D::DrawQuad(const glm::vec3& position, const glm::vec2& size, const Ref<SubTexture2D>& subTexture, const glm::vec4& tintColor)
 	{
-
-		constexpr glm::vec4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-		const glm::vec2* textureCoords = subTexture->GetTextCoords();
-		const Ref<Texture2D> texture = subTexture->GetTexture();
-
-		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
-		{
-
-			NextBatch();
-
-		}
-
-
-		float textureIndex = GetTextureSlot(texture);
-
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
-			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[0];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[0];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[1];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[1];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[2];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[2];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[3];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[3];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-
-
-		m_data.QuadIndexCount += 6;
-
-
-
+		SubmitQuad(QuadTransform(position, size), tintColor, subTexture->GetTextCoords(), subTexture->GetTexture(), 1.0f, -1);
 	}
 
-	void Renderer2D::DrawQuad(const glm::mat4& transform, const glm::vec4& color, int entityID )
+	void Renderer2D::DrawQuad(const glm::mat4& transform, const glm::vec4& color, int entityID)
 	{
-
-		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
-		{
-
-			NextBatch();
-
-		}
-
-		constexpr size_t VertexCount = 4;
-		const float texIndex = 0.0f; // White texture
-		const float tilingFactor = 1.0f;
-		constexpr glm::vec2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-		
-
-		
-
-		for (size_t i = 0; i < VertexCount; i++)
-		{
-
-			m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[i];
-			m_data.VertexBufferPtr->Color = color;
-			m_data.VertexBufferPtr->TexCoord = textureCoords[i];
-			m_data.VertexBufferPtr->TexIndex = texIndex;
-			m_data.VertexBufferPtr->TilingFactor = tilingFactor;
-			m_data.VertexBufferPtr->EntityID = entityID;
-			m_data.VertexBufferPtr++;
-
-		}
-
-
-
-		m_data.QuadIndexCount += 6;
-
-
-
+		SubmitQuad(transform, color, s_unitQuadTexCoords, nullptr, 1.0f, entityID);
 	}
 
-	void Renderer2D::DrawQuad(const glm::mat4& transform, const Ref<Texture2D>& texture, const glm::vec4& tintColor, int entityID )
+	void Renderer2D::DrawQuad(const glm::mat4& transform, const Ref<Texture2D>& texture, const glm::vec4& tintColor, float tilingFactor, int entityID)
 	{
 		UG_CORE_VERIFY(texture);
-
-		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
-		{
-
-			NextBatch();
-
-		}
-
-
-		constexpr size_t VertexCount = 4;
-		constexpr glm::vec2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-		float texIndex = GetTextureSlot(texture);
-
-		for (size_t i = 0; i < VertexCount; i++)
-		{
-
-			m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[i];
-			m_data.VertexBufferPtr->Color = tintColor;
-			m_data.VertexBufferPtr->TexCoord = textureCoords[i];
-			m_data.VertexBufferPtr->TexIndex = texIndex;
-			m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-			m_data.VertexBufferPtr->EntityID = entityID;
-			m_data.VertexBufferPtr++;
-
-		}
-
-
-
-		m_data.QuadIndexCount += 6;
-
-
-
-	}
-
-	void Renderer2D::DrawQuad(const glm::vec3& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor)
-	{
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
-			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
-
-		DrawQuad(transform, texture, tintColor);
-
+		SubmitQuad(transform, tintColor, s_unitQuadTexCoords, texture, tilingFactor, entityID);
 	}
 
 	void Renderer2D::DrawRotatedQuad(const glm::vec2& position, float rotation, const glm::vec2& size, const glm::vec4& color)
@@ -523,173 +407,27 @@ namespace Uge
 
 	void Renderer2D::DrawRotatedQuad(const glm::vec3& position, float rotation, const glm::vec2& size, const glm::vec4& color)
 	{
-		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
-		{
-
-			NextBatch();
-
-		}
-
-		const float texIndex = 0.0f; // White texture
-		const float tilingFactor = 1.0f;
-
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
-			* glm::rotate(glm::mat4(1.0f), rotation, { 0, 0, 1 })
-			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[0];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 0.0f, 0.0f };
-		m_data.VertexBufferPtr->TexIndex = texIndex;
-		m_data.VertexBufferPtr->TilingFactor = tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[1];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 1.0f, 0.0f };
-		m_data.VertexBufferPtr->TexIndex = texIndex;
-		m_data.VertexBufferPtr->TilingFactor = tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[2];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 1.0f, 1.0f };
-		m_data.VertexBufferPtr->TexIndex = texIndex;
-		m_data.VertexBufferPtr->TilingFactor = tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[3];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 0.0f, 1.0f };
-		m_data.VertexBufferPtr->TexIndex = texIndex;
-		m_data.VertexBufferPtr->TilingFactor = tilingFactor;
-		m_data.VertexBufferPtr++;
-
-
-
-		m_data.QuadIndexCount += 6;
-
-
+		DrawQuad(QuadTransform(position, rotation, size), color);
 	}
 
-	void Renderer2D::DrawRotatedQuad(const glm::vec2& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor)
+	void Renderer2D::DrawRotatedQuad(const glm::vec2& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor, float tilingFactor)
 	{
-		DrawRotatedQuad({ position.x, position.y, 0.0f }, rotation, size, texture, tintColor);
+		DrawRotatedQuad({ position.x, position.y, 0.0f }, rotation, size, texture, tintColor, tilingFactor);
 	}
 
-	void Renderer2D::DrawRotatedQuad(const glm::vec3& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor)
+	void Renderer2D::DrawRotatedQuad(const glm::vec3& position, float rotation, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor, float tilingFactor)
 	{
-		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
-		{
-
-			NextBatch();
-
-		}
-
-		constexpr glm::vec4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-
-		float textureIndex = GetTextureSlot(texture);
-
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
-			* glm::rotate(glm::mat4(1.0f), rotation, { 0, 0, 1 })
-			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[0];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 0.0f, 0.0f };
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[1];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 1.0f, 0.0f };
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[2];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 1.0f, 1.0f };
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[3];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = { 0.0f, 1.0f };
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		
-
-		m_data.QuadIndexCount += 6;
-
-
+		DrawQuad(QuadTransform(position, rotation, size), texture, tintColor, tilingFactor);
 	}
 
 	void Renderer2D::DrawRotatedQuad(const glm::vec2& position, float rotation, const glm::vec2& size, const Ref<SubTexture2D>& subTexture, const glm::vec4& tintColor)
 	{
-
-		DrawRotatedQuad({position.x, position.y, 0.0f}, rotation, size, subTexture, tintColor);
-
+		DrawRotatedQuad({ position.x, position.y, 0.0f }, rotation, size, subTexture, tintColor);
 	}
 
 	void Renderer2D::DrawRotatedQuad(const glm::vec3& position, float rotation, const glm::vec2& size, const Ref<SubTexture2D>& subTexture, const glm::vec4& tintColor)
 	{
-
-		constexpr glm::vec4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
-		const glm::vec2* textureCoords = subTexture->GetTextCoords();
-		const Ref<Texture2D> texture = subTexture->GetTexture();
-
-		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
-		{
-
-			NextBatch();
-
-		}
-
-
-		float textureIndex = GetTextureSlot(texture);
-
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
-			* glm::rotate(glm::mat4(1.0f), rotation, { 0, 0, 1 })
-			* glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[0];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[0];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[1];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[1];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[2];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[2];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-		m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[3];
-		m_data.VertexBufferPtr->Color = color;
-		m_data.VertexBufferPtr->TexCoord = textureCoords[3];
-		m_data.VertexBufferPtr->TexIndex = textureIndex;
-		m_data.VertexBufferPtr->TilingFactor = texture->m_tilingFactor;
-		m_data.VertexBufferPtr++;
-
-
-
-		m_data.QuadIndexCount += 6;
-
-
+		SubmitQuad(QuadTransform(position, rotation, size), tintColor, subTexture->GetTextCoords(), subTexture->GetTexture(), 1.0f, -1);
 	}
 
 	void Renderer2D::StartBatch()
@@ -738,6 +476,32 @@ namespace Uge
 		return (float)slot;
 	}
 
+	void Renderer2D::SubmitQuad(const glm::mat4& transform, const glm::vec4& color, const glm::vec2* textureCoords,
+		const Ref<Texture2D>& texture, float tilingFactor, int entityID)
+	{
+		// Checked before the texture takes a slot, because drawing the batch empties the slots.
+		if (m_data.QuadIndexCount >= Renderer2DData::MaxIndices)
+		{
+			NextBatch();
+		}
+
+		// Slot 0 holds the white texture.
+		const float textureIndex = texture ? GetTextureSlot(texture) : 0.0f;
+
+		for (size_t i = 0; i < 4; i++)
+		{
+			m_data.VertexBufferPtr->Position = transform * m_data.VertexPositions[i];
+			m_data.VertexBufferPtr->Color = color;
+			m_data.VertexBufferPtr->TexCoord = textureCoords[i];
+			m_data.VertexBufferPtr->TexIndex = textureIndex;
+			m_data.VertexBufferPtr->TilingFactor = tilingFactor;
+			m_data.VertexBufferPtr->EntityID = entityID;
+			m_data.VertexBufferPtr++;
+		}
+
+		m_data.QuadIndexCount += 6;
+	}
+
 	void Renderer2D::DrawSprite(const glm::mat4& transform, const SpriteRendererComponent& src, int entityID)
 	{
 		Ref<Texture2D> texture;
@@ -749,7 +513,7 @@ namespace Uge
 		// A sprite whose texture doesn't resolve is drawn in its plain colour.
 		if (texture)
 		{
-			DrawQuad(transform, texture, src.Color, entityID);
+			DrawQuad(transform, texture, src.Color, src.TilingFactor, entityID);
 		}
 		else
 		{

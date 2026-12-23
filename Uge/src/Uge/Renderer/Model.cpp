@@ -2,6 +2,7 @@
 #include "Model.h"
 
 #include "Uge/Asset/AssetManager.h"
+#include "Uge/Physics/Physics.h"
 #include "Uge/Renderer/Material.h"
 #include "Uge/Renderer/RenderCommand.h"
 
@@ -356,26 +357,13 @@ namespace Uge
 		}
 	}
 
-	bool Model::BuildCollisionGeometry(AssetHandle mesh, std::vector<glm::vec3>& outVertices, std::vector<uint32_t>& outIndices)
+	bool Model::BuildCollisionGeometry(std::vector<glm::vec3>& outVertices, std::vector<uint32_t>& outIndices) const
 	{
 		outVertices.clear();
 		outIndices.clear();
 
-		if (!mesh)
-		{
-			return false;
-
-		}
-
-		Ref<Model> model = AssetManager::GetAsset<Model>(mesh);
-		if (!model || !model->IsLoaded())
-		{
-			return false;
-
-		}
-
 		size_t vertexCount = 0, indexCount = 0;
-		for (const Mesh& sub : model->GetMeshes())
+		for (const Mesh& sub : m_meshes)
 		{
 			vertexCount += sub.GetVertices().size();
 			indexCount += sub.GetIndices().size();
@@ -385,7 +373,7 @@ namespace Uge
 
 		// Submesh positions are already in the model's space, so they only need an index
 		// offset.
-		for (const Mesh& sub : model->GetMeshes())
+		for (const Mesh& sub : m_meshes)
 		{
 			const uint32_t base = (uint32_t)outVertices.size();
 
@@ -402,6 +390,21 @@ namespace Uge
 		}
 
 		return !outVertices.empty() && outIndices.size() >= 3;
+	}
+
+	Ref<PhysicsMeshShape> Model::GetCollisionShape(bool convex) const
+	{
+		Ref<PhysicsMeshShape>& shape = convex ? m_convexHull : m_triangleMesh;
+		if (!shape)
+		{
+			std::vector<glm::vec3> vertices;
+			std::vector<uint32_t> indices;
+			if (BuildCollisionGeometry(vertices, indices))
+			{
+				shape = Physics::CreateMeshShape(vertices, indices, convex);
+			}
+		}
+		return shape;
 	}
 
 	void Model::ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform)

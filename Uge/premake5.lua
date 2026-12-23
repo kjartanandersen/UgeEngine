@@ -49,9 +49,7 @@ project "Uge"
 		"../%{IncludeDir.YAMLCPP}",
 		"../%{IncludeDir.JOLT}",
 		"../%{IncludeDir.IMGUIZMO}",
-		"../%{IncludeDir.VULKANSDK}",
-		"../%{IncludeDir.GOOGLETEST}",
-		"../%{IncludeDir.GOOGLEMOCK}"
+		"../%{IncludeDir.VULKANSDK}"
 
 	}
 
@@ -65,8 +63,6 @@ project "Uge"
 		"assimp",
 		"yaml-cpp",
 		"Jolt",
-		"googletest",
-		"googlemock",
 		"opengl32.lib"
 	}
 	
