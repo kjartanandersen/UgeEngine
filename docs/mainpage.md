@@ -97,7 +97,8 @@ artifacts, so regenerate them after adding, renaming or deleting a source file.
     msbuild Uge.slnx /p:Configuration=Debug /p:Platform=x64 /m
 
 The `VULKAN_SDK` environment variable must be set, since shaderc and SPIRV-Cross are
-pulled from it for runtime shader compilation. Third-party libraries are git submodules:
+pulled from it for runtime shader compilation. Most third-party libraries are git
+submodules:
 
     git submodule update --init --recursive
 

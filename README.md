@@ -92,9 +92,9 @@ Uge/               the engine static library
   src/Uge/         Asset, Core, Debug, Events, ImGui, Math, Physics,
                    Project, Renderer, Scene, Scripting, UI, Utils
   src/Platform/    platform/API backends (Windows, OpenGL)
-  thirdparty/      submodules: GLFW, GLAD, ImGui, ImGuizmo, glm, EnTT,
-                   assimp, yaml-cpp, spdlog, JoltPhysics, msdf-atlas-gen,
-                   stb_image, mono, googletest
+  thirdparty/      submodules: GLFW, ImGui, ImGuizmo, glm, assimp,
+                   yaml-cpp, spdlog, JoltPhysics, msdf-atlas-gen, googletest;
+                   committed here: GLAD, EnTT, stb_image, filewatch, mono
 UgeEditor/         the editor application (startup project)
   assets/          editor shaders, fonts and the SPIR-V shader cache
 Sandbox/           a minimal client app built on the engine

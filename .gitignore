@@ -429,6 +429,7 @@ FodyWeavers.xsd
 # Visual Studio files and folder
 .vs/
 **.sln
+**.slnx
 **.vcxproj
 **.vcxproj.filters
 **.vcxproj.user
@@ -484,9 +485,12 @@ UgeEditor/mono/lib/mono/4.8-api/
 !Uge/thirdparty/mono/lib/Release/
 
 
-# .ini files
-/Sandbox/imgui.ini
-UgeEditor/imgui.ini
+# ImGui's window layout, and the text its LogToFile() writes
+imgui.ini
+imgui_log.txt
+
+# Test image from the disabled savePng() block in Font.cpp
+UgeEditor/output.png
 
 # Profiling data
 Sandbox/UgeProfile*.json
