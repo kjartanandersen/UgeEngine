@@ -1,8 +1,16 @@
 #pragma once
 
+#include "Uge/Core/Core.h"
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <vector>
+
 namespace Uge
 {
 
+	class PhysicsMeshShape;
 	class PhysicsScene;
 	struct PhysicsSceneDesc;
 
@@ -41,6 +49,15 @@ namespace Uge
 		 */
 		virtual Scope<PhysicsScene> CreateScene(const PhysicsSceneDesc& desc) = 0;
 
+		/**
+		 * @brief Builds a shape from triangles.
+		 * @param vertices Positions in mesh-local space.
+		 * @param indices Three per triangle, counter-clockwise. A convex hull doesn't use them.
+		 * @param convex `true` for a convex hull, `false` for a triangle mesh.
+		 * @return The shape, or null if none can be built.
+		 */
+		virtual Ref<PhysicsMeshShape> CreateMeshShape(const std::vector<glm::vec3>& vertices,
+			const std::vector<uint32_t>& indices, bool convex) = 0;
 
 		/**
 		 * @brief The backend this build uses.

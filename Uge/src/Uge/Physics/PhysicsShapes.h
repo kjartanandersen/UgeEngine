@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Uge/Core/Core.h"
 #include "Uge/Physics/PhysicsTypes.h"
 
 #include <variant>
@@ -27,12 +28,23 @@ namespace Uge
         float HalfHeight = 0.5f; ///< Half the length of the cylinder, without the caps; `0` makes a sphere, and less gives no shape.
     };
 
+    /**
+     * @brief A convex hull or triangle mesh, built by Physics::CreateMeshShape().
+     *
+     * It never changes, so any number of colliders can share one, also in different worlds.
+     * Release it before Physics::Shutdown().
+     */
+    class PhysicsMeshShape
+    {
+    public:
+        /** @brief Virtual destructor. */
+        virtual ~PhysicsMeshShape() = default;
+    };
+
     /** @brief A shape built from triangles. */
     struct MeshShapeDesc
     {
-        std::vector<glm::vec3> Vertices; ///< Positions in mesh-local space.
-        std::vector<uint32_t>  Indices;  ///< Three per triangle, counter-clockwise.
-        bool Convex = true;              ///< `true` builds a convex hull, `false` a triangle mesh.
+        Ref<PhysicsMeshShape> Shape; ///< The shape; null gives no collider. A triangle mesh only works on a static body.
     };
 
     /** @brief Any collider shape. */

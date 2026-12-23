@@ -61,5 +61,14 @@ namespace Uge
 		return s_physicsAPI->CreateScene(desc);
 
 	}
+
+	Ref<PhysicsMeshShape> Physics::CreateMeshShape(const std::vector<glm::vec3>& vertices,
+		const std::vector<uint32_t>& indices, bool convex)
+	{
+
+		UG_CORE_ASSERT(s_physicsAPI, "Physics::Init has not been called!");
+		return s_physicsAPI->CreateMeshShape(vertices, indices, convex);
+
+	}
 }
 

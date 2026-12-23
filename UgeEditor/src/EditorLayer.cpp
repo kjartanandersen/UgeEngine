@@ -1256,7 +1256,8 @@ namespace Uge
 				std::vector<glm::vec3> vertices, edges;
 				std::vector<uint32_t> indices;
 
-				if (Model::BuildCollisionGeometry(mc.Mesh, vertices, indices)
+				const Ref<Model> model = AssetManager::GetAsset<Model>(mc.Mesh);
+				if (model && model->BuildCollisionGeometry(vertices, indices)
 					&& !ColliderWireframe::BuildEdges(vertices, indices, edges))
 				{
 					UG_WARN("Collider overlay: mesh is too dense to wireframe in full; truncated.");

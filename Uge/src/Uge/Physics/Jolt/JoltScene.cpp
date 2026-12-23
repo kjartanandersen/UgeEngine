@@ -3,6 +3,7 @@
 
 #include "Uge/Physics/Jolt/JoltUtils.h"
 #include "Uge/Physics/Jolt/JoltData.h"
+#include "Uge/Physics/Jolt/JoltMeshShape.h"
 #include "Uge/Physics/Jolt/JoltPhysicsDebugRenderer.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -15,8 +16,6 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
-#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
@@ -31,8 +30,8 @@
 namespace Uge
 {
 
-    /// Builds one collider's shape. Returns an empty ref on failure.
-    static JPH::ShapeRefC BuildColliderShape(const ColliderDesc& collider, BodyType bodyType)
+    /// One collider's shape, built unless it is a mesh shape. Returns an empty ref on failure.
+    static JPH::ShapeRefC BuildColliderShape(const ColliderDesc& collider)
     {
         JPH::Ref<JPH::ShapeSettings> settings;
 
@@ -57,58 +56,12 @@ namespace Uge
         }
         else if (const auto* mesh = std::get_if<MeshShapeDesc>(&collider.Shape))
         {
-            if (mesh->Vertices.empty() || mesh->Indices.size() < 3)
+            if (!mesh->Shape)
             {
-                UG_CORE_WARN("Physics: mesh collider has no geometry; collider skipped.");
+                UG_CORE_WARN("Physics: mesh collider has no shape; collider skipped.");
                 return {};
             }
-
-            // A triangle mesh makes the whole body static-only (MustBeStatic carries through
-            // compound and decorated shapes) and has no volume to derive mass from. A moving
-            // body falls back to a convex hull instead of losing the collider.
-            bool convex = mesh->Convex;
-            if (!convex && bodyType != BodyType::Static)
-            {
-                UG_CORE_WARN("Physics: a triangle-mesh collider can only back a static body; "
-                    "falling back to a convex hull.");
-                convex = true;
-            }
-
-            if (convex)
-            {
-                JPH::Array<JPH::Vec3> points;
-                points.reserve(mesh->Vertices.size());
-                for (const glm::vec3& v : mesh->Vertices)
-                    points.push_back(ToJolt(v));
-
-                auto* s = new JPH::ConvexHullShapeSettings(points);
-                s->SetDensity(collider.Material.Density);
-                JPH::ShapeSettings::ShapeResult hull = s->Create();
-                if (hull.HasError())
-                {
-                    UG_CORE_WARN("Physics: convex hull failed ({0}); retrying with a looser tolerance.", hull.GetError());
-                    s->mHullTolerance = 0.05f;
-                    s->ClearCachedResult();
-                }
-                settings = s;
-            }
-            else
-            {
-                JPH::VertexList vertices;
-                vertices.reserve(mesh->Vertices.size());
-                for (const glm::vec3& v : mesh->Vertices)
-                    vertices.push_back(JPH::Float3(v.x, v.y, v.z));
-
-                JPH::IndexedTriangleList triangles;
-                triangles.reserve(mesh->Indices.size() / 3);
-                for (size_t i = 0; i + 2 < mesh->Indices.size(); i += 3)
-                    triangles.push_back(JPH::IndexedTriangle(
-                        mesh->Indices[i], mesh->Indices[i + 1], mesh->Indices[i + 2], 0));
-
-                // A triangle soup has no volume, so there is no SetDensity. The constructor
-                // drops duplicate and degenerate triangles.
-                settings = new JPH::MeshShapeSettings(std::move(vertices), std::move(triangles));
-            }
+            return static_cast<const JoltMeshShape&>(*mesh->Shape).GetShape(collider.Material.Density);
         }
         else
         {
@@ -304,7 +257,7 @@ namespace Uge
         {
             const ColliderDesc& collider = desc.Colliders[0];
 
-            shape = BuildColliderShape(collider, desc.Type);
+            shape = BuildColliderShape(collider);
             if (shape == nullptr)
                 return {};
 
@@ -335,7 +288,7 @@ namespace Uge
             uint32_t added = 0;
             for (const ColliderDesc& collider : desc.Colliders)
             {
-                JPH::ShapeRefC sub = BuildColliderShape(collider, desc.Type);
+                JPH::ShapeRefC sub = BuildColliderShape(collider);
                 if (sub == nullptr)
                     continue;
 

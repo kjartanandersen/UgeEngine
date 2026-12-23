@@ -658,10 +658,21 @@ namespace Uge
 		{
 			const MeshColliderComponent& mc = entity.GetComponent<MeshColliderComponent>();
 
-			MeshShapeDesc meshShapeDesc;
-			meshShapeDesc.Convex = mc.Convex;
+			// A triangle mesh only works on a static body, and has no volume to derive a mass
+			// from. A body that moves gets a convex hull, so it still collides.
+			const bool convex = mc.Convex || rc.Type != BodyType::Static;
+			if (convex != mc.Convex)
+			{
+				UG_CORE_WARN("Scene: entity '{0}' has a triangle-mesh collider, which needs a Static body; using a convex hull.", tag);
+			}
 
-			if (!Model::BuildCollisionGeometry(mc.Mesh, meshShapeDesc.Vertices, meshShapeDesc.Indices))
+			MeshShapeDesc meshShapeDesc;
+			if (Ref<Model> model = mc.Mesh ? AssetManager::GetAsset<Model>(mc.Mesh) : nullptr)
+			{
+				meshShapeDesc.Shape = model->GetCollisionShape(convex);
+			}
+
+			if (!meshShapeDesc.Shape)
 			{
 				UG_CORE_WARN("Scene: entity '{0}' has a mesh collider with no usable geometry; skipped.", tag);
 			}
