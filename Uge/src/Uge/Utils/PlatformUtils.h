@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <filesystem>
 #include <string>
 
 namespace Uge
@@ -21,17 +22,20 @@ namespace Uge
 	public:
 		/**
 		 * @brief Shows the open dialog.
-		 * @param filter Win32 filter: description and pattern pairs, each ending in `\0`, such
-		 *        as `"Uge Scene (*.uge)\0*.uge\0"`.
-		 * @return The chosen path, or an empty string if cancelled.
+		 * @param filter Win32 filter in UTF-8: description and pattern pairs, each ending in
+		 *        `\0`, such as `"Uge Scene (*.uge)\0*.uge\0"`.
+		 * @param initialDirectory The folder to start in. If it is empty, Windows picks one,
+		 *        usually the last one used.
+		 * @return The chosen file's absolute path, or an empty path if cancelled.
 		 */
-		static std::string OpenFile(const char* filter);
+		static std::filesystem::path OpenFile(const char* filter, const std::filesystem::path& initialDirectory = {});
 		/**
-		 * @brief Shows the save dialog.
+		 * @brief Shows the save dialog. A name without an extension gets the filter's first one.
 		 * @param filter Win32 filter, as for OpenFile().
-		 * @return The chosen path, or an empty string if cancelled.
+		 * @param initialDirectory The folder to start in, as for OpenFile().
+		 * @return The chosen file's absolute path, or an empty path if cancelled.
 		 */
-		static std::string SaveFile(const char* filter);
+		static std::filesystem::path SaveFile(const char* filter, const std::filesystem::path& initialDirectory = {});
 	};
 
 	/**

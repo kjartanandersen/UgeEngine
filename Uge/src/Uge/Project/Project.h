@@ -97,7 +97,7 @@ namespace Uge
 		 * @param path Path on disk.
 		 * @return The relative path.
 		 */
-		static std::filesystem::path GetRelativePath(const std::string& path)
+		static std::filesystem::path GetRelativePath(const std::filesystem::path& path)
 		{
 
 			return std::filesystem::relative(path, GetAssetDirectory());

@@ -868,7 +868,7 @@ namespace Uge
 
 		YAML::Emitter out;
 		out << YAML::BeginMap;
-		out << YAML::Key << "Scene" << YAML::Value << Project::GetRelativePath(filepath.string()).string();
+		out << YAML::Key << "Scene" << YAML::Value << Project::GetRelativePath(filepath).string();
 		out << YAML::Key << "Entities" << YAML::Value << YAML::BeginSeq;
 
 		for (auto entityID : m_scene->m_registry.view<entt::entity>())

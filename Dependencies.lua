@@ -34,6 +34,16 @@ JoltDefines["Debug"]   = { "JPH_ENABLE_ASSERTS", "JPH_DEBUG_RENDERER", "JPH_PROF
 JoltDefines["Release"] = { "NDEBUG", "JPH_DEBUG_RENDERER", "JPH_PROFILE_ENABLED" }
 JoltDefines["Dist"]    = { "NDEBUG" }
 
+-- Call this in the project of every executable that links Uge. The manifest makes narrow
+-- strings UTF-8; without it, the engine throws on a path the ANSI code page can't hold.
+function UseUgeManifest()
+	local manifest = _MAIN_SCRIPT_DIR .. "/Uge/src/Platform/Windows/Uge.manifest"
+	files { manifest }
+
+	-- Shown beside the project's own files in Visual Studio.
+	vpaths { ["src"] = manifest }
+end
+
 -- Library directories
 LibraryDir = {}
 

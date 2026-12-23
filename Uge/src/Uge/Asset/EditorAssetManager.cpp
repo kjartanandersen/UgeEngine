@@ -410,8 +410,9 @@ namespace Uge
                 entries.emplace_back(AssetHandle(node["Handle"].as<uint64_t>()), std::move(metadata));
             }
         }
-        // Also catches YAML::BadFile: the file can exist and still be unreadable.
-        catch (const YAML::Exception& e)
+        // A YAML::Exception, which includes BadFile (the file can exist and still be
+        // unreadable), or the std::system_error of a path that isn't valid UTF-8.
+        catch (const std::exception& e)
         {
             UG_CORE_ERROR("Couldn't read the asset registry '{0}': {1}. The file won't be saved over.", path.string(), e.what());
             m_registryUnreadable = true;

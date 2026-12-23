@@ -44,7 +44,7 @@ namespace Uge
 
 	// The file's path relative to the asset directory, or an empty path if it isn't a .uge
 	// file inside the asset directory.
-	static std::filesystem::path SceneAssetPath(const std::string& filepath)
+	static std::filesystem::path SceneAssetPath(const std::filesystem::path& filepath)
 	{
 		const std::filesystem::path relative = Project::GetRelativePath(filepath);
 		if (relative.empty() || *relative.begin() == ".." || AssetTypeFromExtension(relative) != AssetType::Scene)
@@ -920,17 +920,10 @@ namespace Uge
 	bool EditorLayer::OpenProject()
 	{
 
-		std::string filepath = FileDialogs::OpenFile("Uge Project (*.ugproj)\0*.ugproj\0");
+		const std::filesystem::path filepath = FileDialogs::OpenFile("Uge Project (*.ugproj)\0*.ugproj\0",
+			Project::GetActive() ? Project::GetProjectDirectory() : std::filesystem::path());
 
-
-		if (filepath.empty())
-		{
-			return false;
-		}
-		else
-		{
-			return OpenProject(filepath);
-		}
+		return !filepath.empty() && OpenProject(filepath);
 
 	}
 
@@ -996,7 +989,7 @@ namespace Uge
 			return;
 		}
 
-		std::string filepath = FileDialogs::SaveFile("Uge Scene (*.uge)\0*.uge\0\0");
+		const std::filesystem::path filepath = FileDialogs::SaveFile("Uge Scene (*.uge)\0*.uge\0", Project::GetAssetDirectory());
 
 		if (filepath.empty())
 		{
@@ -1015,7 +1008,7 @@ namespace Uge
 		const std::filesystem::path relative = SceneAssetPath(filepath);
 		if (relative.empty())
 		{
-			UG_WARN("Saved {0}, but it isn't in the asset registry: it's outside the asset directory or not a .uge file.", filepath);
+			UG_WARN("Saved {0}, but it isn't in the asset registry: it's outside the asset directory or not a .uge file.", filepath.u8string());
 			return;
 		}
 
@@ -1050,7 +1043,7 @@ namespace Uge
 
 	void EditorLayer::OpenScene()
 	{
-		const std::string filepath = FileDialogs::OpenFile("Uge Scene (*.uge)\0*.uge\0");
+		const std::filesystem::path filepath = FileDialogs::OpenFile("Uge Scene (*.uge)\0*.uge\0", Project::GetAssetDirectory());
 		if (filepath.empty())
 		{
 			return;
@@ -1060,7 +1053,7 @@ namespace Uge
 		const std::filesystem::path relative = SceneAssetPath(filepath);
 		if (relative.empty())
 		{
-			UG_WARN("Can't open {0}: only a .uge file in the asset directory can be opened.", filepath);
+			UG_WARN("Can't open {0}: only a .uge file in the asset directory can be opened.", filepath.u8string());
 			return;
 		}
 

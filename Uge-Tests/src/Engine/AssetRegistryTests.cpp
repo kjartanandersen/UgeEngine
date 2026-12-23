@@ -208,6 +208,18 @@ TEST_F(AssetRegistryTest, RegistrySurvivesAReload)
 	EXPECT_FALSE(Manager().IsAssetLoaded(handle));
 }
 
+TEST_F(AssetRegistryTest, AFileWithAnyNameSurvivesAReload)
+{
+	const std::filesystem::path relative = WriteScene(std::filesystem::u8path(u8"Łódź/日本 Café.uge"));
+	const AssetHandle handle = Manager().GetOrImportAsset(relative, "Level");
+	ASSERT_NE((uint64_t)handle, 0ull);
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+
+	EXPECT_EQ(Manager().GetFilePath(handle), relative);
+	EXPECT_NE(AssetManager::GetAsset<Scene>(handle), nullptr);
+}
+
 TEST_F(AssetRegistryTest, MemoryOnlyAssetsAreUsableButNotRegistered)
 {
 	// As for the materials made during mesh import, which have no file.
@@ -533,6 +545,23 @@ TEST_F(AssetRegistryTest, AnEntryThatCantBeReadLeavesTheRegistryEmpty)
 	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
 	EXPECT_FALSE(Manager().SerializeAssetRegistry());
 	EXPECT_EQ(ReadText(registryPath), registry);
+}
+
+TEST_F(AssetRegistryTest, APathThatIsNotUtf8LeavesTheRegistryEmpty)
+{
+	const std::string text =
+		"AssetRegistry:\n"
+		"  - Handle: 123\n"
+		"    FilePath: Caf\xE9.uge\n"
+		"    Type: AssetType::Scene\n";
+	WriteText(Project::GetAssetRegistryPath(), text);
+
+	ASSERT_TRUE(Project::Load(m_project.ProjectFile()));
+	EXPECT_TRUE(Manager().GetAssetRegistry().empty());
+
+	// The file can still be repaired by hand.
+	EXPECT_FALSE(Manager().SerializeAssetRegistry());
+	EXPECT_EQ(ReadText(Project::GetAssetRegistryPath()), text);
 }
 
 TEST_F(AssetRegistryTest, APathRegisteredTwiceResolvesToItsFirstEntry)

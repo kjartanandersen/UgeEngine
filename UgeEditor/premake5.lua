@@ -13,6 +13,8 @@ project "Uge-Editor"
 		"src/**.cpp"
 	}
 
+	UseUgeManifest()
+
 	includedirs
 	{
 		"%{wks.location}/Uge/thirdparty/spdlog/include",

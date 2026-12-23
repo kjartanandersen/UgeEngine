@@ -24,6 +24,8 @@ project "Uge-Tests"
 		"../UgeEditor/src/**.cpp"
 	}
 
+	UseUgeManifest()
+
 	removefiles
 	{
 		"../UgeEditor/src/UgeEditorApp.cpp"
