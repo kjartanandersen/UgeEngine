@@ -1,4 +1,4 @@
-﻿#include "ugpch.h"
+#include "ugpch.h"
 #include "Renderer3D.h"
 
 #include "VertexArray.h"

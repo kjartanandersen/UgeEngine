@@ -133,6 +133,8 @@ public types, members and parameters on their declaration in the header.
 - Use `Uge::Ref<T>` / `Uge::CreateRef` (shared) and `Uge::Scope<T>` / `Uge::CreateScope` (unique)
   rather than the raw STL names.
 - Members are `m_camelCase`, statics `s_camelCase`, and everything lives in `namespace Uge`.
+- Indent with tabs in C++, GLSL and Lua, and with four spaces in C#, Python and batch files.
+  `.editorconfig` sets this and UTF-8, and lists the C++ files that use spaces instead.
 - Logging and asserts: `UG_CORE_*` inside the engine, `UG_*` in client apps.
 - `Uge.h` is the single umbrella header for client apps; engine-internal code includes specific
   headers instead.

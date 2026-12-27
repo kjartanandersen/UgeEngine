@@ -1,0 +1,2 @@
+# Keeps the engine's .editorconfig from applying to the libraries.
+root = true

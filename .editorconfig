@@ -1,0 +1,23 @@
+root = true
+
+[*]
+charset = utf-8
+
+[*.{h,cpp,glsl,lua}]
+indent_style = tab
+indent_size = 4
+
+# C++ files indented with spaces. Without these two lists, Visual Studio would put tabs into them.
+[{Asset,ColliderWireframe,EditorAssetManager,Frustum,JoltMeshShape,JoltScene,PerspectiveCamera}.cpp]
+indent_style = space
+
+[{ColliderWireframe,Instrumentor,JoltData,JoltLayers,JoltMeshShape,JoltPhysicsDebugRenderer,JoltScene,JoltUtils,PerspectiveCamera,PhysicsDebugRenderer,PhysicsFixture,PhysicsScene,PhysicsShapes}.h]
+indent_style = space
+
+[*.{cs,py,bat}]
+indent_style = space
+indent_size = 4
+
+# The C# files have a byte order mark, which Visual Studio would strip on save with utf-8.
+[*.cs]
+charset = utf-8-bom
