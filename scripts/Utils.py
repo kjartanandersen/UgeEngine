@@ -2,13 +2,12 @@ import requests
 import sys
 import time
 
-from fake_useragent import UserAgent
-
 def DownloadFile(url, filepath):
+    response = requests.get(url, stream=True)
+    # Without this, the server's error page would be saved as the file.
+    response.raise_for_status()
+
     with open(filepath, 'wb') as f:
-        ua = UserAgent()
-        headers = {'User-Agent': ua.chrome}
-        response = requests.get(url, headers=headers, stream=True)
         total = response.headers.get('content-length')
 
         if total is None:

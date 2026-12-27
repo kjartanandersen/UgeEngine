@@ -123,11 +123,9 @@ pure-math code are not.
 
 ## Documentation
 
-- **API reference** — `scripts\BuildDocs.bat` runs Doxygen and writes `docs/html/index.html`;
-  warnings go to `docs/doxygen-warnings.log`. The build is warning-free and should stay that way, so
-  document new public types, members and parameters on their declaration in the header.
-- **Contributor notes** — `CLAUDE.md` describes the architecture, conventions and the sharp edges of
-  each subsystem in more detail.
+`scripts\BuildDocs.bat` runs Doxygen and writes the API reference to `docs/html/index.html`. Warnings
+go to `docs/doxygen-warnings.log`. The build is warning-free and should stay that way, so document new
+public types, members and parameters on their declaration in the header.
 
 ## Conventions
 

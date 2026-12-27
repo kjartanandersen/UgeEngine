@@ -1,11 +1,8 @@
 import os
+import re
 from pathlib import Path
 
 import Utils
-
-from io import BytesIO
-from urllib.request import urlopen
-from zipfile import ZipFile
 
 VULKAN_SDK = os.environ.get('VULKAN_SDK')
 VULKAN_SDK_INSTALLER_URL = 'https://sdk.lunarg.com/sdk/download/1.4.341.1/windows/vulkansdk-windows-X64-1.4.341.1.exe'
@@ -31,32 +28,38 @@ def InstallVulkanPrompt():
         InstallVulkanSDK()
         quit()
 
+def InstalledVersion():
+    # Reads the version from the SDK's own header, so the SDK can be in a folder with any name.
+    # The header leaves out the last number: SDK 1.4.341.1 gives '1.4.341'.
+    # Returns None if VULKAN_SDK isn't set or doesn't lead to an SDK.
+    if VULKAN_SDK is None:
+        return None
+
+    try:
+        header = Path(VULKAN_SDK, 'Include', 'vulkan', 'vulkan_core.h').read_text(encoding='utf-8')
+    except OSError:
+        return None
+
+    majorMinor = re.search(r'#define VK_HEADER_VERSION_COMPLETE .*?(\d+), (\d+), VK_HEADER_VERSION\)', header)
+    patch = re.search(r'#define VK_HEADER_VERSION (\d+)', header)
+    if majorMinor is None or patch is None:
+        return None
+    return f"{majorMinor[1]}.{majorMinor[2]}.{patch[1]}"
+
 def CheckVulkanSDK():
-    if (VULKAN_SDK is None):
-        print("You don't have the Vulkan SDK installed!")
+    version = InstalledVersion()
+    if (version is None):
+        if (VULKAN_SDK is None):
+            print("You don't have the Vulkan SDK installed!")
+        else:
+            print(f"VULKAN_SDK is set to {VULKAN_SDK}, but there is no Vulkan SDK there!")
         InstallVulkanPrompt()
         return False
-    elif (UGE_VULKAN_VERSION not in VULKAN_SDK):
-        print(f"Located Vulkan SDK at {VULKAN_SDK}")
+    elif (not UGE_VULKAN_VERSION.startswith(version + '.')):
+        print(f"Located Vulkan SDK {version} at {VULKAN_SDK}")
         print(f"You don't have the correct Vulkan SDK version! (Uge requires {UGE_VULKAN_VERSION})")
         InstallVulkanPrompt()
         return False
     
     print(f"Correct Vulkan SDK located at {VULKAN_SDK}")
-    return True
-
-VulkanSDKDebugLibsURL = 'https://files.lunarg.com/SDK-1.2.170.0/VulkanSDK-1.2.170.0-DebugLibs.zip'
-OutputDirectory = "Uge/thirdparty/VulkanSDK"
-TempZipFile = f"{OutputDirectory}/VulkanSDK.zip"
-
-def CheckVulkanSDKDebugLibs():
-    shadercdLib = Path(f"{OutputDirectory}/Lib/shaderc_sharedd.lib")
-    if (not shadercdLib.exists()):
-        print(f"No Vulkan SDK debug libs found. (Checked {shadercdLib})")
-        print("Downloading", VulkanSDKDebugLibsURL)
-        with urlopen(VulkanSDKDebugLibsURL) as zipresp:
-            with ZipFile(BytesIO(zipresp.read())) as zfile:
-                zfile.extractall(OutputDirectory)
-
-    print(f"Vulkan SDK debug libs located at {OutputDirectory}")
     return True
