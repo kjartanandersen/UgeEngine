@@ -29,6 +29,6 @@ assimp's script regenerates the headers CMake would normally create (`include/as
 
 ## Adding another dependency the same way
 
-1. Put its script in `premake/thirdparty/<name>/premake5.lua`.
+1. Put its script in `premake/thirdparty/<name>/premake5.lua`. Set `staticruntime "off"`, like every other project here: with `"on"`, each executable that links the library warns `LNK4098`.
 2. Add `<name>` to `thirdPartyScripts` at the top of the root `premake5.lua`.
 3. Add `include "Uge/thirdparty/<name>"` in the `Dependencies` group.

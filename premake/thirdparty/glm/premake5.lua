@@ -1,7 +1,7 @@
 project "glm"
 	kind "StaticLib"
 	language "C++"
-	staticruntime "on"
+	staticruntime "off"
 	warnings "off"
 	cppdialect "C++20"
 
