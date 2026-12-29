@@ -27,7 +27,7 @@ namespace Uge
 	 *
 	 * OpenGLShaderCompiler translates each stage into GLSL for the driver. A shader that
 	 * doesn't compile or link has no program: the reason is logged, and binding the shader
-	 * binds nothing.
+	 * binds nothing. Dist has no compiler and only reads the cache.
 	 */
 	class OpenGLShader : public Shader
 	{
@@ -46,7 +46,7 @@ namespace Uge
 		 * @param vertexSource Vertex stage GLSL.
 		 * @param fragmentSource Fragment stage GLSL.
 		 *
-		 * Nothing is cached.
+		 * Nothing is cached, so in Dist the shader has no program.
 		 */
 		OpenGLShader(const std::string& name, const std::string& vertexSource, const std::string& fragmentSource);
 		/** @brief Deletes the program. */
@@ -123,13 +123,10 @@ namespace Uge
 		 * @return The location, or `-1` if there is no such active uniform.
 		 */
 		GLint GetUniformLocation(const std::string name) const;
-		std::string ReadFile(const std::string& filePath);
-		std::unordered_map<GLenum, std::string> PreProcess(const std::string& source);
 		// Translates every stage and creates the program. The name is the file path if there is one.
-		void Build(const std::string& name, const std::unordered_map<GLenum, std::string>& shaderSources,
+		void Build(const std::string& name, const std::map<ShaderStage, std::string>& stages,
 			const std::filesystem::path& cacheDirectory);
 		void CreateProgram(const std::string& name, const std::unordered_map<GLenum, std::string>& openGLSources);
-		void Reflect(const std::string& name, GLenum stage, const std::vector<uint32_t>& shaderData);
 
 	private:
 		uint32_t m_rendererID = 0;

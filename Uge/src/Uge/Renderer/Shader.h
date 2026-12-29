@@ -19,7 +19,8 @@ namespace Uge
 	 *
 	 * A shader file is compiled once for each version of its text, and the result is cached
 	 * in `assets/cache/shader/`. A shader that doesn't compile logs the error and draws
-	 * nothing. The `Set*` functions look the uniform up by name on every call.
+	 * nothing. Dist can't compile: its shaders are translated when the solution is built. The
+	 * `Set*` functions look the uniform up by name on every call.
 	 */
 	class Shader 
 	{
@@ -88,7 +89,7 @@ namespace Uge
 		 * @param name The shader's name.
 		 * @param vertexSource Vertex stage GLSL.
 		 * @param fragmentSource Fragment stage GLSL.
-		 * @return The shader.
+		 * @return The shader. In Dist it draws nothing, as Dist can't compile shaders.
 		 */
 		static Ref<Shader> Create(const std::string& name, const std::string& vertexSource, const std::string& fragmentSource);
 

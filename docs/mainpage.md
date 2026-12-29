@@ -11,7 +11,7 @@ client applications: **Uge-Editor** (the editor, and the startup project) and **
 | Scripting  | C# via an embedded Mono runtime                   |
 | UI         | Dear ImGui (docking) + ImGuizmo                   |
 | Assets     | assimp (meshes), stb_image (textures), YAML (data)|
-| Shaders    | Runtime GLSL to SPIR-V via shaderc + SPIRV-Cross  |
+| Shaders    | GLSL through SPIR-V, with shaderc + SPIRV-Cross   |
 
 @note These pages document the engine and client sources only. Everything under
 `Uge/thirdparty/` is excluded from the documentation build.
@@ -96,8 +96,10 @@ artifacts, so regenerate them after adding, renaming or deleting a source file.
     thirdparty\premake\bin\premake5.exe vs2026
     msbuild Uge.slnx /p:Configuration=Debug /p:Platform=x64 /m
 
-The `VULKAN_SDK` environment variable must be set, since shaderc and SPIRV-Cross are
-pulled from it for runtime shader compilation. Most third-party libraries are git
+The `VULKAN_SDK` environment variable must be set, since shaderc and SPIRV-Cross, which
+compile the shaders, are pulled from it. A Dist build has no shader compiler: building
+the solution in Dist runs `Uge-ShaderCompiler`, which translates the editor's shaders into
+the cache that the Dist editor reads. Most third-party libraries are git
 submodules:
 
     git submodule update --init --recursive

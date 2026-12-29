@@ -148,11 +148,10 @@ project "Uge"
 		runtime "Release"
 		optimize "on"
 
+		-- No shaderc or SPIRV-Cross: Dist only reads the shader cache, which Uge-ShaderCompiler
+		-- fills.
 		links
 		{
-			"%{Library.ShaderC_Release}",
-			"%{Library.SPIRV_Cross_Release}",
-			"%{Library.SPIRV_Cross_GLSL_Release}",
 			"%{Library.MONO_Release}"
 		}
 

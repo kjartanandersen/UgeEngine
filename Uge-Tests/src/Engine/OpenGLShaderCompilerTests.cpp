@@ -80,6 +80,14 @@ namespace
 			return found;
 		}
 
+		/** @brief Writes a shader file into the test's folder. */
+		std::filesystem::path WriteShader(const std::string& contents) const
+		{
+			const std::filesystem::path path = m_root / "Test.glsl";
+			Overwrite(path, contents);
+			return path;
+		}
+
 		static void Overwrite(const std::filesystem::path& path, const std::string& contents)
 		{
 			std::ofstream(path, std::ios::binary) << contents;
@@ -89,6 +97,69 @@ namespace
 		std::filesystem::path m_cache;
 	};
 }
+
+TEST_F(OpenGLShaderCompilerTest, SplitsAFileIntoItsStages)
+{
+	const auto stages = OpenGLShaderCompiler::ReadStages(WriteShader(
+		"// a comment\r\n#type vertex\r\n#version 450 core\r\nvoid main() {}\r\n\r\n"
+		"#type fragment\r\n\r\n#version 450 core\r\nvoid main() { }"));
+
+	ASSERT_EQ(stages.size(), 2u);
+	EXPECT_EQ(stages.at(ShaderStage::Vertex), "#version 450 core\r\nvoid main() {}\r\n\r\n");
+	EXPECT_EQ(stages.at(ShaderStage::Fragment), "#version 450 core\r\nvoid main() { }");
+}
+
+TEST_F(OpenGLShaderCompilerTest, AcceptsPixelAndSpacesAfterTheStageName)
+{
+	const auto stages = OpenGLShaderCompiler::ReadStages(WriteShader("#type  pixel \t\nvoid main() {}\n"));
+
+	ASSERT_EQ(stages.size(), 1u);
+	EXPECT_EQ(stages.at(ShaderStage::Fragment), "void main() {}\n");
+}
+
+TEST_F(OpenGLShaderCompilerTest, AFileWithoutUsableStagesGivesNone)
+{
+	EXPECT_TRUE(OpenGLShaderCompiler::ReadStages(m_root / "missing.glsl").empty());
+	EXPECT_TRUE(OpenGLShaderCompiler::ReadStages(WriteShader("")).empty());
+	EXPECT_TRUE(OpenGLShaderCompiler::ReadStages(WriteShader("void main() {}\n")).empty());
+	EXPECT_TRUE(OpenGLShaderCompiler::ReadStages(WriteShader("#type vertex\nvoid main() {}\n#type geometry\nvoid main() {}\n")).empty());
+	EXPECT_TRUE(OpenGLShaderCompiler::ReadStages(WriteShader("#type")).empty());
+}
+
+#ifdef UG_DIST
+
+// Dist has no compiler, so these write the cache files themselves.
+
+TEST_F(OpenGLShaderCompilerTest, DistReadsTheTranslatedGLSL)
+{
+	const std::string source = FragmentSource("0.25");
+	const std::filesystem::path cached = OpenGLShaderCompiler::GetCachePath("Test.glsl", ShaderStage::Fragment, source, m_cache);
+	std::filesystem::create_directories(m_cache);
+	Overwrite(cached, "#version 450\n// translated\n");
+
+	const auto compiled = OpenGLShaderCompiler::Compile("Test.glsl", ShaderStage::Fragment, source, m_cache);
+
+	ASSERT_TRUE(compiled.has_value());
+	EXPECT_EQ(compiled->GLSL, "#version 450\n// translated\n");
+	EXPECT_TRUE(compiled->SPIRV.empty());
+}
+
+TEST_F(OpenGLShaderCompilerTest, DistReturnsNothingForAStageThatIsNotCached)
+{
+	const std::string source = FragmentSource("0.25");
+	EXPECT_FALSE(OpenGLShaderCompiler::Compile("Test.glsl", ShaderStage::Fragment, source, m_cache));
+	EXPECT_FALSE(OpenGLShaderCompiler::Compile("Named", ShaderStage::Fragment, source, {}));
+	EXPECT_FALSE(std::filesystem::exists(m_cache));
+
+	// Another version of the source, and a damaged file.
+	std::filesystem::create_directories(m_cache);
+	Overwrite(OpenGLShaderCompiler::GetCachePath("Test.glsl", ShaderStage::Fragment, FragmentSource("0.75"), m_cache), "#version 450\n");
+	EXPECT_FALSE(OpenGLShaderCompiler::Compile("Test.glsl", ShaderStage::Fragment, source, m_cache));
+	Overwrite(OpenGLShaderCompiler::GetCachePath("Test.glsl", ShaderStage::Fragment, source, m_cache), std::string(64, '\0'));
+	EXPECT_FALSE(OpenGLShaderCompiler::Compile("Test.glsl", ShaderStage::Fragment, source, m_cache));
+}
+
+#else
 
 TEST_F(OpenGLShaderCompilerTest, TranslatesAStageWithoutACache)
 {
@@ -220,3 +291,15 @@ TEST_F(OpenGLShaderCompilerTest, CompilesWhenTheCacheCannotBeWritten)
 	ASSERT_TRUE(compiled.has_value());
 	EXPECT_NE(compiled->GLSL.find("0.25"), std::string::npos);
 }
+
+TEST_F(OpenGLShaderCompilerTest, GetCachePathNamesTheFileCompileWrites)
+{
+	const std::string source = FragmentSource("0.25");
+	const std::filesystem::path cached = OpenGLShaderCompiler::GetCachePath("shaders/Test.glsl", ShaderStage::Fragment, source, m_cache);
+	EXPECT_FALSE(std::filesystem::exists(cached));
+
+	ASSERT_TRUE(OpenGLShaderCompiler::Compile("shaders/Test.glsl", ShaderStage::Fragment, source, m_cache));
+	EXPECT_EQ(cached, CacheFile(".glsl"));
+}
+
+#endif

@@ -35,6 +35,9 @@ project "Uge-Editor"
 	{
 		"Uge"
 	}
+
+	-- In Dist it fills the shader cache, which the editor can't do itself there.
+	dependson "Uge-ShaderCompiler"
 	
 	buildoptions {"/utf-8"}
 	

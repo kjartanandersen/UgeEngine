@@ -1,9 +1,13 @@
 #include <ugpch.h>
 #include "OpenGLShaderCompiler.h"
 
-#include <shaderc/shaderc.hpp>
-#include <spirv_cross/spirv_glsl.hpp>
 #include <vulkan/vulkan_core.h>
+
+// Dist doesn't link these two.
+#ifndef UG_DIST
+	#include <shaderc/shaderc.hpp>
+	#include <spirv_cross/spirv_glsl.hpp>
+#endif
 
 #include "Uge/Core/FileSystem.h"
 
@@ -14,17 +18,6 @@ namespace Uge
 		// Raise this after changing an option in CompileToSPIRV or CrossCompileToGLSL. It is
 		// part of the hash in the cache's file names, so the old files are no longer found.
 		constexpr uint32_t s_cacheVersion = 1;
-
-		shaderc_shader_kind ToShaderCKind(ShaderStage stage)
-		{
-			switch (stage)
-			{
-				case ShaderStage::Vertex:   return shaderc_glsl_vertex_shader;
-				case ShaderStage::Fragment: return shaderc_glsl_fragment_shader;
-			}
-			UG_CORE_ASSERT(false, "Unknown shader stage!");
-			return shaderc_glsl_vertex_shader;
-		}
 
 		const char* StageExtension(ShaderStage stage)
 		{
@@ -53,6 +46,23 @@ namespace Uge
 				hash *= 1099511628211ull;
 			}
 			return hash;
+		}
+
+#ifndef UG_DIST
+		std::filesystem::path SpirvPath(std::filesystem::path glslPath)
+		{
+			return glslPath.replace_extension(".spv");
+		}
+
+		shaderc_shader_kind ToShaderCKind(ShaderStage stage)
+		{
+			switch (stage)
+			{
+				case ShaderStage::Vertex:   return shaderc_glsl_vertex_shader;
+				case ShaderStage::Fragment: return shaderc_glsl_fragment_shader;
+			}
+			UG_CORE_ASSERT(false, "Unknown shader stage!");
+			return shaderc_glsl_vertex_shader;
 		}
 
 		bool CompileToSPIRV(const std::string& filePath, ShaderStage stage, const std::string& source, std::vector<uint32_t>& spirv)
@@ -98,36 +108,108 @@ namespace Uge
 			}
 		}
 
-		// False unless both files are there and begin the way SPIR-V and GLSL do.
-		bool ReadCache(const std::filesystem::path& spirvPath, const std::filesystem::path& glslPath, CompiledShaderStage& compiled)
-		{
-			ScopedBuffer spirv(FileSystem::ReadFileBinary(spirvPath));
-			ScopedBuffer glsl(FileSystem::ReadFileBinary(glslPath));
-
-			if (!glsl || !spirv || spirv.Size() % sizeof(uint32_t) != 0 || *spirv.As<uint32_t>() != spv::MagicNumber)
-			{
-				return false;
-			}
-
-			compiled.SPIRV.assign(spirv.As<uint32_t>(), spirv.As<uint32_t>() + spirv.Size() / sizeof(uint32_t));
-			compiled.GLSL.assign(glsl.As<char>(), (size_t)glsl.Size());
-			return compiled.GLSL.compare(0, 8, "#version") == 0;
-		}
-
 		// A failure costs only time: the stage is compiled again on the next start.
-		void WriteCache(const std::filesystem::path& spirvPath, const std::filesystem::path& glslPath, const CompiledShaderStage& compiled)
+		void WriteCache(const std::filesystem::path& glslPath, const CompiledShaderStage& compiled)
 		{
 			// Without the folder, the write below fails and gives the reason.
 			std::error_code ec;
-			std::filesystem::create_directories(spirvPath.parent_path(), ec);
+			std::filesystem::create_directories(glslPath.parent_path(), ec);
 
 			std::string error;
-			if (!FileSystem::WriteBinaryFile(spirvPath, compiled.SPIRV.data(), compiled.SPIRV.size() * sizeof(uint32_t), &error)
+			if (!FileSystem::WriteBinaryFile(SpirvPath(glslPath), compiled.SPIRV.data(), compiled.SPIRV.size() * sizeof(uint32_t), &error)
 				|| !FileSystem::WriteBinaryFile(glslPath, compiled.GLSL.data(), compiled.GLSL.size(), &error))
 			{
 				UG_CORE_WARN("Could not cache a compiled shader: {0}", error);
 			}
 		}
+#endif
+
+		// False unless the files are there and begin the way GLSL and SPIR-V do.
+		bool ReadCache(const std::filesystem::path& glslPath, CompiledShaderStage& compiled)
+		{
+			ScopedBuffer glsl(FileSystem::ReadFileBinary(glslPath));
+			if (!glsl)
+			{
+				return false;
+			}
+
+			compiled.GLSL.assign(glsl.As<char>(), (size_t)glsl.Size());
+			if (compiled.GLSL.compare(0, 8, "#version") != 0)
+			{
+				return false;
+			}
+
+			// Only OpenGLShader's reflection log uses the SPIR-V, and Dist doesn't have that log.
+#ifndef UG_DIST
+			ScopedBuffer spirv(FileSystem::ReadFileBinary(SpirvPath(glslPath)));
+			if (!spirv || spirv.Size() % sizeof(uint32_t) != 0 || *spirv.As<uint32_t>() != spv::MagicNumber)
+			{
+				return false;
+			}
+
+			compiled.SPIRV.assign(spirv.As<uint32_t>(), spirv.As<uint32_t>() + spirv.Size() / sizeof(uint32_t));
+#endif
+			return true;
+		}
+	}
+
+	std::map<ShaderStage, std::string> OpenGLShaderCompiler::ReadStages(const std::filesystem::path& filePath)
+	{
+		UG_PROFILE_FUNCTION();
+
+		std::string source;
+		{
+			ScopedBuffer file(FileSystem::ReadFileBinary(filePath));
+			if (!file)
+			{
+				UG_CORE_ERROR("Could not read the shader file {0}, or it is empty", filePath.string());
+				return {};
+			}
+			source.assign(file.As<char>(), (size_t)file.Size());
+		}
+
+		const std::string token = "#type";
+		std::map<ShaderStage, std::string> stages;
+
+		size_t pos = source.find(token);
+		while (pos != std::string::npos)
+		{
+			const size_t lineEnd = std::min(source.find_first_of("\r\n", pos), source.size());
+			std::string type = source.substr(pos + token.size(), lineEnd - pos - token.size());
+			type.erase(0, type.find_first_not_of(" \t"));
+			type.erase(type.find_last_not_of(" \t") + 1);
+
+			const size_t begin = std::min(source.find_first_not_of("\r\n", lineEnd), source.size());
+			pos = source.find(token, begin);
+			std::string text = source.substr(begin, pos == std::string::npos ? pos : pos - begin);
+
+			if (type == "vertex")
+			{
+				stages[ShaderStage::Vertex] = std::move(text);
+			}
+			else if (type == "fragment" || type == "pixel")
+			{
+				stages[ShaderStage::Fragment] = std::move(text);
+			}
+			else
+			{
+				UG_CORE_ERROR("{0} has an unknown stage: #type {1}", filePath.string(), type);
+				return {};
+			}
+		}
+
+		if (stages.empty())
+		{
+			UG_CORE_ERROR("{0} has no stages. Each one starts with a #type line", filePath.string());
+		}
+		return stages;
+	}
+
+	std::filesystem::path OpenGLShaderCompiler::GetCachePath(const std::filesystem::path& filePath, ShaderStage stage,
+		const std::string& source, const std::filesystem::path& cacheDirectory)
+	{
+		const uint64_t hash = Hash(fmt::format("{} {} {}", s_cacheVersion, (uint32_t)VK_HEADER_VERSION_COMPLETE, source));
+		return cacheDirectory / fmt::format("{}-{:016x}{}.glsl", filePath.stem().string(), hash, StageExtension(stage));
 	}
 
 	std::optional<CompiledShaderStage> OpenGLShaderCompiler::Compile(const std::filesystem::path& filePath, ShaderStage stage,
@@ -136,23 +218,19 @@ namespace Uge
 		UG_PROFILE_FUNCTION();
 
 		CompiledShaderStage compiled;
-		std::filesystem::path spirvPath;
-		std::filesystem::path glslPath;
 
 		const bool useCache = !cacheDirectory.empty();
-		if (useCache)
+		const std::filesystem::path glslPath = useCache ? GetCachePath(filePath, stage, source, cacheDirectory) : std::filesystem::path();
+		if (useCache && ReadCache(glslPath, compiled))
 		{
-			const uint64_t hash = Hash(fmt::format("{} {} {}", s_cacheVersion, (uint32_t)VK_HEADER_VERSION_COMPLETE, source));
-			const std::string fileName = fmt::format("{}-{:016x}{}", filePath.stem().string(), hash, StageExtension(stage));
-			spirvPath = cacheDirectory / (fileName + ".spv");
-			glslPath = cacheDirectory / (fileName + ".glsl");
-
-			if (ReadCache(spirvPath, glslPath, compiled))
-			{
-				return compiled;
-			}
+			return compiled;
 		}
 
+#ifdef UG_DIST
+		UG_CORE_ERROR("The {0} stage of {1} isn't in the shader cache, and Dist can't compile it. Building the solution in Dist caches the shaders in assets/shaders",
+			StageName(stage), filePath.string());
+		return std::nullopt;
+#else
 		if (!CompileToSPIRV(filePath.string(), stage, source, compiled.SPIRV)
 			|| !CrossCompileToGLSL(filePath.string(), stage, compiled.SPIRV, compiled.GLSL))
 		{
@@ -161,10 +239,11 @@ namespace Uge
 
 		if (useCache)
 		{
-			WriteCache(spirvPath, glslPath, compiled);
+			WriteCache(glslPath, compiled);
 		}
 
 		return compiled;
+#endif
 	}
 
 }

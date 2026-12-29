@@ -102,6 +102,7 @@ group ""
 
 group "Tools"
 	include "UgeEditor"
+	include "Uge-ShaderCompiler"
 group ""
 
 group "Tests"
