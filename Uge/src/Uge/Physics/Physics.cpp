@@ -23,8 +23,6 @@ namespace Uge
 			return nullptr;
 		}
 
-		return nullptr;
-
 	}
 
 	void Physics::Init()

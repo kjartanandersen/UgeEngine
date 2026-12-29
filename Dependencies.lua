@@ -42,6 +42,16 @@ function UseUgeManifest()
 	vpaths { ["src"] = manifest }
 end
 
+-- Call this in every project that compiles our own code. Library folders go in
+-- externalincludedirs, so their headers report no warnings.
+function UseUgeWarnings()
+	warnings "Extra"
+	fatalwarnings { "All" }
+	externalwarnings "Off"
+	conformancemode "On"
+	usestandardpreprocessor "On"
+end
+
 -- Library directories
 LibraryDir = {}
 

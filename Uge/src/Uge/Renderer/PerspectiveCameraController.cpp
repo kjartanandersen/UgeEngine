@@ -24,8 +24,8 @@ namespace Uge
 		// TODO: don't assume the window is a WindowsWindow.
 		auto& window = dynamic_cast<WindowsWindow&>(app.GetWindow());
 
-		m_width = window.GetWidth();
-		m_height = window.GetHeight();
+		m_width = (float)window.GetWidth();
+		m_height = (float)window.GetHeight();
 
 		auto [x, y] = Input::GetMousePos();
 		m_mouseXPrevPos = x;
@@ -112,7 +112,7 @@ namespace Uge
 	}
 
 
-	bool PerspectiveCameraController::OnMouseScrolled(MouseScrolledEvent& e)
+	bool PerspectiveCameraController::OnMouseScrolled(MouseScrolledEvent& /*e*/)
 	{
 
 		UG_PROFILE_FUNCTION();

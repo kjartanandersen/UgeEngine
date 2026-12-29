@@ -638,8 +638,6 @@ namespace Uge
 		}
 		ImGui::PopItemWidth();
 
-		const ImGuiTreeNodeFlags treeNodeFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap;
-
 
 #pragma endregion
 

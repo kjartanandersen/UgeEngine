@@ -79,16 +79,11 @@
 	#define UG_ENABLE_VERIFYS
 #endif
 
-/**
- * @def UG_EXPAND_MACRO
- * @brief Expands @p x once more.
- * @param x Tokens to expand.
- * @ingroup group_core
- *
- * MSVC's traditional preprocessor passes a forwarded `__VA_ARGS__` on as one token; the
- * extra pass splits it again.
- */
-#define UG_EXPAND_MACRO(x) x
+// The check macros below forward __VA_ARGS__, which MSVC's traditional preprocessor passes on
+// as one token.
+#if defined(_MSC_VER) && (!defined(_MSVC_TRADITIONAL) || _MSVC_TRADITIONAL)
+	#error "Uge needs MSVC's standard preprocessor: compile with /Zc:preprocessor."
+#endif
 
 /**
  * @def UG_STRINGIFY_MACRO
@@ -158,13 +153,13 @@
  * @ingroup group_core
  */
 #define UG_INTERNAL_CHECK_GET_MACRO(...)                                                             \
-	UG_EXPAND_MACRO(UG_INTERNAL_CHECK_PICK(__VA_ARGS__,                                              \
+	UG_INTERNAL_CHECK_PICK(__VA_ARGS__,                                                              \
 		UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG,          \
 		UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG,          \
 		UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG,          \
 		UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG,          \
 		UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG, UG_INTERNAL_CHECK_WITH_MSG,          \
-		UG_INTERNAL_CHECK_NO_MSG, ))
+		UG_INTERNAL_CHECK_NO_MSG, )
 
 /**
  * @def UG_ASSERT
@@ -183,8 +178,8 @@
  */
 
 #ifdef UG_ENABLE_ASSERTS
-	#define UG_ASSERT(...)      UG_EXPAND_MACRO(UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_,      "Assertion", __VA_ARGS__))
-	#define UG_CORE_ASSERT(...) UG_EXPAND_MACRO(UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_CORE_, "Assertion", __VA_ARGS__))
+	#define UG_ASSERT(...)      UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_,      "Assertion", __VA_ARGS__)
+	#define UG_CORE_ASSERT(...) UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_CORE_, "Assertion", __VA_ARGS__)
 #else
 	#define UG_ASSERT(...)
 	#define UG_CORE_ASSERT(...)
@@ -205,8 +200,8 @@
  */
 
 #ifdef UG_ENABLE_VERIFYS
-	#define UG_VERIFY(...)      UG_EXPAND_MACRO(UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_,      "Verification", __VA_ARGS__))
-	#define UG_CORE_VERIFY(...) UG_EXPAND_MACRO(UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_CORE_, "Verification", __VA_ARGS__))
+	#define UG_VERIFY(...)      UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_,      "Verification", __VA_ARGS__)
+	#define UG_CORE_VERIFY(...) UG_INTERNAL_CHECK_GET_MACRO(__VA_ARGS__)(_CORE_, "Verification", __VA_ARGS__)
 #else
 	#define UG_VERIFY(...)
 	#define UG_CORE_VERIFY(...)

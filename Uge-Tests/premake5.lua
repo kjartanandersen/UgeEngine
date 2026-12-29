@@ -25,6 +25,7 @@ project "Uge-Tests"
 	}
 
 	UseUgeManifest()
+	UseUgeWarnings()
 
 	removefiles
 	{
@@ -35,8 +36,12 @@ project "Uge-Tests"
 	{
 		"src",
 		"%{wks.location}/UgeEditor/src",
+		"%{wks.location}/Uge/src"
+	}
+
+	externalincludedirs
+	{
 		"%{wks.location}/Uge/thirdparty/spdlog/include",
-		"%{wks.location}/Uge/src",
 		"%{wks.location}/%{IncludeDir.IMGUI}",
 		"%{wks.location}/%{IncludeDir.GLM}",
 		"%{wks.location}/%{IncludeDir.ENTT}",

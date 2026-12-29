@@ -146,7 +146,7 @@ namespace Uge
 
 		});
 
-		glfwSetKeyCallback(m_window, [](GLFWwindow* window, int key, int scancode, int action, int mods) {
+		glfwSetKeyCallback(m_window, [](GLFWwindow* window, int key, int scancode, int action, int /*mods*/) {
 
 			WindowData& data = *(WindowData*)glfwGetWindowUserPointer(window);
 
@@ -210,7 +210,7 @@ namespace Uge
 
 		});
 
-		glfwSetMouseButtonCallback(m_window, [](GLFWwindow* window, int button, int action, int mods)
+		glfwSetMouseButtonCallback(m_window, [](GLFWwindow* window, int button, int action, int /*mods*/)
 		{
 
 				WindowData& data = *(WindowData*)glfwGetWindowUserPointer(window);

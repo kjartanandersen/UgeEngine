@@ -414,7 +414,7 @@ namespace Uge
 		for (uint32_t i = 0; i < node->mNumMeshes; i++)
 		{
 			aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
-			m_meshes.emplace_back(ProcessMesh(mesh, scene, nodeTransform));
+			m_meshes.emplace_back(ProcessMesh(mesh, nodeTransform));
 		}
 
 		for (uint32_t i = 0; i < node->mNumChildren; i++)
@@ -423,7 +423,7 @@ namespace Uge
 		}
 	}
 
-	Mesh Model::ProcessMesh(aiMesh* mesh, const aiScene* scene, const aiMatrix4x4t<float>& transform)
+	Mesh Model::ProcessMesh(aiMesh* mesh, const aiMatrix4x4t<float>& transform)
 	{
 		std::vector<MeshVertex> vertices;
 		std::vector<uint32_t> indices;

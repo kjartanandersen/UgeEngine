@@ -31,6 +31,8 @@ namespace Uge
 		}
 
 
+		UG_CORE_ASSERT(false, "Unknown Renderer API!");
+		return nullptr;
 	}
 
 	Ref<VertexBuffer> VertexBuffer::Create(float* vertices, uint32_t size)
@@ -77,10 +79,6 @@ namespace Uge
 
 
 		UG_CORE_ASSERT(false, "Unknown Renderer API!");
-		return nullptr;
-
-
-
 		return nullptr;
 	}
 

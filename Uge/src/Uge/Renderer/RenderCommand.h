@@ -137,15 +137,11 @@ namespace Uge
 		 * @param vertexArray The lines, two vertices each.
 		 * @param vertexCount Vertices to draw.
 		 */
-		inline static void DrawLines(const Ref<VertexArray> vertexArray, uint32_t vertexCount = 0)
+		inline static void DrawLines(const Ref<VertexArray> vertexArray, uint32_t vertexCount)
 		{
-			const uint32_t drawn = vertexCount != 0
-				? vertexCount
-				: vertexArray->GetVertexBuffers().size();
-
 			RenderStats& stats = RenderStats::Get();
 			stats.LinesDrawCalls++;
-			stats.LinesCount += drawn;
+			stats.LinesCount += vertexCount;
 
 			m_rendererAPI->DrawLines(vertexArray, vertexCount);
 		}

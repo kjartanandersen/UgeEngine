@@ -41,14 +41,14 @@ namespace Uge
 		 * @brief Called every frame, except while the window is minimized.
 		 * @param timestep Seconds since the previous frame.
 		 */
-		virtual void OnUpdate(Timestep timestep) {}
+		virtual void OnUpdate([[maybe_unused]] Timestep timestep) {}
 		/** @brief Called every frame, inside the ImGui frame, to draw UI. */
 		virtual void OnImGuiRender() {}
 		/**
 		 * @brief Called when an event reaches the layer.
 		 * @param event The event; set Event::m_handled to keep it from lower layers.
 		 */
-		virtual void OnEvent(Event& event) {}
+		virtual void OnEvent([[maybe_unused]] Event& event) {}
 
 		/**
 		 * @brief The debug name.

@@ -34,7 +34,7 @@ namespace Uge
 		}
 
 		static void AttachColorTexture(uint32_t id, int samples, GLenum internalFormat, GLenum format, GLenum type,
-			uint32_t width, uint32_t height, int index)
+			uint32_t width, uint32_t height, uint32_t index)
 		{
 
 			bool multisampled = samples > 1;
@@ -149,7 +149,7 @@ namespace Uge
 	OpenGLFramebuffer::~OpenGLFramebuffer()
 	{
 		glDeleteFramebuffers(1, &m_rendererID);
-		glDeleteTextures(m_colorAttachments.size(), m_colorAttachments.data());
+		glDeleteTextures((GLsizei)m_colorAttachments.size(), m_colorAttachments.data());
 		glDeleteTextures(1, &m_depthAttachment);
 
 		CancelPixelRequests();
@@ -164,7 +164,7 @@ namespace Uge
 		{
 
 			glDeleteFramebuffers(1, &m_rendererID);
-			glDeleteTextures(m_colorAttachments.size(), m_colorAttachments.data());
+			glDeleteTextures((GLsizei)m_colorAttachments.size(), m_colorAttachments.data());
 			glDeleteTextures(1, &m_depthAttachment);
 
 			m_colorAttachments.clear();
@@ -181,9 +181,9 @@ namespace Uge
 		if (m_colorAttachmentSpecifications.size())
 		{
 			m_colorAttachments.resize(m_colorAttachmentSpecifications.size());
-			Utils::CreateTextures(multisample, m_colorAttachments.data(), m_colorAttachments.size());
+			Utils::CreateTextures(multisample, m_colorAttachments.data(), (uint32_t)m_colorAttachments.size());
 
-			for (size_t i = 0; i < m_colorAttachments.size(); i++)
+			for (uint32_t i = 0; i < m_colorAttachments.size(); i++)
 			{
 
 				Utils::BindTexture(multisample, m_colorAttachments[i]);
@@ -238,7 +238,7 @@ namespace Uge
 
 			UG_CORE_ASSERT(m_colorAttachments.size() <= 4);
 			GLenum buffers[4] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3 };
-			glDrawBuffers(m_colorAttachments.size(), buffers);
+			glDrawBuffers((GLsizei)m_colorAttachments.size(), buffers);
 		}
 		else if (m_colorAttachments.empty())
 		{

@@ -24,7 +24,7 @@ namespace Uge
 	public:
 		/**
 		 * @brief Imports an asset.
-		 * @param handle Handle to give the asset.
+		 * @param handle Handle to give the asset. Only a model is given it.
 		 * @param metadata The asset's type and file.
 		 * @return The asset, or null if the type has no importer or the import failed.
 		 */

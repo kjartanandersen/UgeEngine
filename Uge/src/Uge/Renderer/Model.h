@@ -170,7 +170,7 @@ namespace Uge
 
 	private:
 		void ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform);
-		Mesh ProcessMesh(aiMesh* mesh, const aiScene* scene, const aiMatrix4x4t<float>& transform);
+		Mesh ProcessMesh(aiMesh* mesh, const aiMatrix4x4t<float>& transform);
 		std::vector<Ref<Texture2D>> LoadMaterialTextures(aiMaterial* material, const aiScene* scene, int textureType, const std::string& typeName);
 
 		static void EnsureSceneResources();

@@ -14,11 +14,16 @@ project "Sandbox"
 	}
 
 	UseUgeManifest()
+	UseUgeWarnings()
 
 	includedirs
 	{
+		"%{wks.location}/Uge/src"
+	}
+
+	externalincludedirs
+	{
 		"%{wks.location}/Uge/thirdparty/spdlog/include",
-		"%{wks.location}/Uge/src",
 		"%{wks.location}/%{IncludeDir.IMGUI}",
 		"%{wks.location}/%{IncludeDir.GLM}",
 		"%{wks.location}/%{IncludeDir.ENTT}"

@@ -191,7 +191,7 @@ void Sandbox2D::OnAttach()
 	m_textureBarrel = Uge::SubTexture2D::CreateFromCoords(m_spriteSheet, { 2, 1 }, { 128, 128  }, {1, 2});
 	
 	m_mapWidth = s_mapWidth;
-	m_mapHeight = strlen(s_mapTiles) / m_mapWidth;
+	m_mapHeight = (uint32_t)strlen(s_mapTiles) / m_mapWidth;
 	
 	m_textureMap['D'] = Uge::SubTexture2D::CreateFromCoords(m_spriteSheet, { 6, 11 }, { 128, 128  }, {1, 2});
 	m_textureMap['W'] = Uge::SubTexture2D::CreateFromCoords(m_spriteSheet, { 11, 11 }, { 128, 128  }, {1, 2});

@@ -22,7 +22,7 @@ namespace Uge
 	public:
 		/**
 		 * @brief Imports a scene.
-		 * @param handle Handle to give the scene.
+		 * @param handle Unused.
 		 * @param metadata Its registry entry.
 		 * @return The scene, or null on failure.
 		 */

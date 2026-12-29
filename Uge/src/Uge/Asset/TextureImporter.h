@@ -23,7 +23,7 @@ namespace Uge
 	public:
 		/**
 		 * @brief Imports a texture.
-		 * @param handle Handle to give the texture.
+		 * @param handle Unused.
 		 * @param metadata Its registry entry.
 		 * @return The texture, or null on failure.
 		 */

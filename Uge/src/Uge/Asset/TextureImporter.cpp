@@ -9,7 +9,7 @@
 
 namespace Uge
 {
-	Ref<Texture2D> TextureImporter::ImportTexture2D(AssetHandle handle, const AssetMetadata& metadata)
+	Ref<Texture2D> TextureImporter::ImportTexture2D(AssetHandle /*handle*/, const AssetMetadata& metadata)
 	{
 
 		UG_PROFILE_FUNCTION();

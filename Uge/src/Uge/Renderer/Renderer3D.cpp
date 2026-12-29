@@ -143,7 +143,7 @@ namespace Uge
 
 	}
 
-	void Renderer3D::BeginScene(const PerspectiveCamera& camera)
+	void Renderer3D::BeginScene(const PerspectiveCamera& /*camera*/)
 	{
 		UG_PROFILE_FUNCTION();
 

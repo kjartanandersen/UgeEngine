@@ -53,7 +53,7 @@ namespace Uge
          * @param inCastShadow Ignored.
          */
         void DrawTriangle(JPH::RVec3Arg inV1, JPH::RVec3Arg inV2, JPH::RVec3Arg inV3,
-            JPH::ColorArg inColor, ECastShadow inCastShadow) override
+            JPH::ColorArg inColor, [[maybe_unused]] ECastShadow inCastShadow) override
         {
             if (m_sink == nullptr)
                 return;
@@ -73,8 +73,8 @@ namespace Uge
          * @param inColor Ignored.
          * @param inHeight Ignored.
          */
-        void DrawText3D(JPH::RVec3Arg inPosition, const std::string_view& inString,
-            JPH::ColorArg inColor, float inHeight) override
+        void DrawText3D([[maybe_unused]] JPH::RVec3Arg inPosition, [[maybe_unused]] const std::string_view& inString,
+            [[maybe_unused]] JPH::ColorArg inColor, [[maybe_unused]] float inHeight) override
         {
         }
 

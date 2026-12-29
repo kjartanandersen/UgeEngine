@@ -17,8 +17,7 @@ namespace Uge
 	static Ref<Font> s_defaultFont;
 
 	template<typename T, typename S, int N, msdf_atlas::GeneratorFunction<S, N> GenFunc>
-	static Ref<Texture2D> createAndCacheAtlas(const std::string& fontName, float fontSize, 
-		const std::vector<msdf_atlas::GlyphGeometry>& glyphs, const msdf_atlas::FontGeometry& fontGeometry, 
+	static Ref<Texture2D> createAndCacheAtlas(const std::vector<msdf_atlas::GlyphGeometry>& glyphs,
 		uint32_t width, uint32_t height)
 	{
 		msdf_atlas::GeneratorAttributes attributes;
@@ -101,7 +100,7 @@ namespace Uge
 		atlasPacker.setPadding(0);
 		atlasPacker.setScale(emSize);
 
-		int remaining = atlasPacker.pack(m_data->Glyphs.data(), (int)m_data->Glyphs.size());
+		[[maybe_unused]] int remaining = atlasPacker.pack(m_data->Glyphs.data(), (int)m_data->Glyphs.size());
 		UG_CORE_ASSERT(remaining == 0);
 
 		int height, width;
@@ -118,11 +117,11 @@ namespace Uge
 		bool expensiveColoring = false;
 		if (expensiveColoring)
 		{
-			msdf_atlas::Workload([&glyphs = m_data->Glyphs, &coloringSeed](int i, int threadNo) -> bool {
+			msdf_atlas::Workload([&glyphs = m_data->Glyphs, &coloringSeed](int i, int /*threadNo*/) -> bool {
 				uint64_t glyphSeed = (LCG_MULTIPLIER * (coloringSeed ^ i) + LCG_INCREMENT) * !!coloringSeed;
 				glyphs[i].edgeColoring(msdfgen::edgeColoringInkTrap, DEFAULT_ANGLE_THRESHOLD, glyphSeed);
 				return true;
-				}, m_data->Glyphs.size()).finish(THREAD_COUNT);
+				}, (int)m_data->Glyphs.size()).finish(THREAD_COUNT);
 		}
 		else {
 			uint64_t glyphSeed = coloringSeed;
@@ -135,8 +134,7 @@ namespace Uge
 
 
 
-		m_atlasTexture = createAndCacheAtlas<uint8_t, float, 3, msdf_atlas::msdfGenerator>("Test", (float)emSize, 
-			m_data->Glyphs, m_data->Fonts, width, height);
+		m_atlasTexture = createAndCacheAtlas<uint8_t, float, 3, msdf_atlas::msdfGenerator>(m_data->Glyphs, width, height);
 
 
 #if 0

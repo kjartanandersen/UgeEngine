@@ -146,7 +146,7 @@ namespace Uge
 		m_mainThreadQueue.Submit(std::move(func));
 	}
 
-	bool Application::OnWindowClose(WindowCloseEvent& e)
+	bool Application::OnWindowClose(WindowCloseEvent& /*e*/)
 	{
 		
 		m_running = false;

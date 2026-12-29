@@ -85,6 +85,15 @@ The `.slnx`/`.vcxproj` files are **generated artifacts** — never edit them by 
 up its sources through `src/**.h` / `src/**.cpp` globs in its `premake5.lua`, so re-run
 `scripts\Win-GenProjects.bat` after adding, renaming or deleting a file.
 
+### Compiler warnings
+
+The engine, the editor, Sandbox and the tests build at warning level 4, in MSVC's conformance mode and
+with its standard preprocessor (`/W4 /permissive- /Zc:preprocessor`). A warning is an error. The
+third-party libraries keep their own settings, and warnings in their headers are off.
+
+`UseUgeWarnings()` in `Dependencies.lua` holds these settings. A new project calls it and lists library
+folders in `externalincludedirs`; a library folder in `includedirs` would count as our own code.
+
 ## Repository layout
 
 ```
