@@ -17,9 +17,9 @@ namespace Uge
 	 * @brief A shader program.
 	 * @ingroup group_renderer
 	 *
-	 * GLSL is compiled to SPIR-V with shaderc and cached in `assets/cache/shader/`; delete
-	 * the cache if a shader edit has no effect. The `Set*` functions look the uniform up by
-	 * name on every call.
+	 * A shader file is compiled once for each version of its text, and the result is cached
+	 * in `assets/cache/shader/`. A shader that doesn't compile logs the error and draws
+	 * nothing. The `Set*` functions look the uniform up by name on every call.
 	 */
 	class Shader 
 	{

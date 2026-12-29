@@ -105,7 +105,7 @@ Uge/               the engine static library
                    yaml-cpp, spdlog, JoltPhysics, msdf-atlas-gen, googletest;
                    committed here: GLAD, EnTT, stb_image, filewatch, mono
 UgeEditor/         the editor application (startup project)
-  assets/          editor shaders, fonts and the SPIR-V shader cache
+  assets/          editor shaders, fonts and the shader cache
 Sandbox/           a minimal client app built on the engine
 Uge-ScriptCore/    the C# scripting core (.NET Framework 4.7.2)
 Uge-Tests/         GoogleTest runner for the engine and the editor

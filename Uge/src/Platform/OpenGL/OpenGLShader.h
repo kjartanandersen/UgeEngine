@@ -8,6 +8,7 @@
 
 
 #include "Uge/Renderer/Shader.h"
+#include "Platform/OpenGL/OpenGLShaderCompiler.h"
 
 #include <glm/glm.hpp>
 
@@ -24,8 +25,9 @@ namespace Uge
 	 * @brief An OpenGL shader program.
 	 * @ingroup group_platform
 	 *
-	 * GLSL is compiled to Vulkan SPIR-V with shaderc, and SPIRV-Cross turns that back into
-	 * GLSL for the driver. Both are cached in `assets/cache/shader/`.
+	 * OpenGLShaderCompiler translates each stage into GLSL for the driver. A shader that
+	 * doesn't compile or link has no program: the reason is logged, and binding the shader
+	 * binds nothing.
 	 */
 	class OpenGLShader : public Shader
 	{
@@ -34,6 +36,8 @@ namespace Uge
 		/**
 		 * @brief Compiles a shader from a file.
 		 * @param filePath A GLSL file whose stages start with `#type vertex` and `#type fragment`.
+		 *
+		 * The translated stages are cached in `assets/cache/shader/opengl/`.
 		 */
 		OpenGLShader(const std::string& filePath);
 		/**
@@ -41,6 +45,8 @@ namespace Uge
 		 * @param name The shader's name.
 		 * @param vertexSource Vertex stage GLSL.
 		 * @param fragmentSource Fragment stage GLSL.
+		 *
+		 * Nothing is cached.
 		 */
 		OpenGLShader(const std::string& name, const std::string& vertexSource, const std::string& fragmentSource);
 		/** @brief Deletes the program. */
@@ -119,21 +125,16 @@ namespace Uge
 		GLint GetUniformLocation(const std::string name) const;
 		std::string ReadFile(const std::string& filePath);
 		std::unordered_map<GLenum, std::string> PreProcess(const std::string& source);
-		void CompileOrGetVulkanBinaries(const std::unordered_map<GLenum, std::string>& shaderSources);
-		// Cross-compiles the Vulkan SPIR-V to GLSL 450 and caches the text.
-		void CompileOrGetOpenGLSource();
-		void CreateProgram();
-		void Reflect(GLenum stage, const std::vector<uint32_t>& shaderData);
+		// Translates every stage and creates the program. The name is the file path if there is one.
+		void Build(const std::string& name, const std::unordered_map<GLenum, std::string>& shaderSources,
+			const std::filesystem::path& cacheDirectory);
+		void CreateProgram(const std::string& name, const std::unordered_map<GLenum, std::string>& openGLSources);
+		void Reflect(const std::string& name, GLenum stage, const std::vector<uint32_t>& shaderData);
 
 	private:
-		uint32_t m_rendererID;
-		std::string m_filePath;
+		uint32_t m_rendererID = 0;
 		mutable std::unordered_map<std::string, GLint> m_uniformLocCache;
 
-		std::unordered_map<GLenum, std::vector<uint32_t>> m_vulkanSPIRV;
-
-		// The GLSL given to the driver, cross-compiled from m_vulkanSPIRV.
-		std::unordered_map<GLenum, std::string> m_openGLSourceCode;
 		std::string m_name;
 
 

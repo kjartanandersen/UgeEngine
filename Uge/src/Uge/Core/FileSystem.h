@@ -52,6 +52,19 @@ namespace Uge
 		 */
 		static bool WriteTextFile(const std::filesystem::path& filepath, std::string_view contents, std::string* error = nullptr);
 
+		/**
+		 * @brief Writes bytes to a file, in the same way as WriteTextFile().
+		 * @param filepath File to write.
+		 * @param data First byte.
+		 * @param size Number of bytes.
+		 * @param error Receives the reason when the write fails. Can be null.
+		 * @return `false` if the file wasn't replaced.
+		 *
+		 * WriteTextFile() writes a line feed as a carriage return and a line feed; this
+		 * function writes the bytes as they are.
+		 */
+		static bool WriteBinaryFile(const std::filesystem::path& filepath, const void* data, size_t size, std::string* error = nullptr);
+
 	};
 
 }
