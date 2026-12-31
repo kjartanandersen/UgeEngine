@@ -46,7 +46,8 @@
  * uniform buffers and batching, and each needs its own begin/end pair:
  * - Uge::Renderer2D — batched sprites, lines and MSDF text; writes a per-vertex
  *   entity ID used for mouse picking in the editor.
- * - Uge::Renderer3D — standalone textured-cube primitives.
+ * - Uge::Renderer3D — textured cubes. It doesn't draw at the moment: the body of its Init()
+ *   is commented out.
  * - Uge::Model — the mesh path used for imported 3D models, with its own
  *   Uge::Model::BeginScene and Uge::Model::EndScene.
  */

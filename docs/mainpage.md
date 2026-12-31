@@ -62,7 +62,8 @@ state** — see @ref group_renderer for details:
 
 1. Uge::Renderer2D — batched quads, sprites, lines and MSDF text. Writes an entity ID
    per vertex so the editor can pick objects with the mouse.
-2. Uge::Renderer3D — standalone textured-cube primitives.
+2. Uge::Renderer3D — textured cubes. It doesn't draw at the moment: the body of its `Init()` is
+   commented out.
 3. Uge::Model — the real 3D mesh path, with its own shader, uniform buffers and its own
    `BeginScene`/`EndScene` pair.
 

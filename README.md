@@ -12,7 +12,7 @@ rigid-body physics is Jolt, and gameplay can be scripted in C# through an embedd
 - **2D rendering** — batched quads and sprites, MSDF text, and a separate line batch used by the
   editor overlays. Vertices carry an entity ID so the viewport supports pixel-accurate mouse picking.
 - **3D rendering** — model/mesh rendering with materials and texture maps, cubemap environments,
-  bloom and post-processing, plus standalone cube primitives.
+  bloom and post-processing.
 - **Shaders** — GLSL compiled to SPIR-V at runtime via shaderc/SPIRV-Cross, cached on disk. Dist builds
   only read the cache.
 - **Scenes / ECS** — `Scene` wraps an `entt::registry`; entities are handles carrying a `UUID` and a

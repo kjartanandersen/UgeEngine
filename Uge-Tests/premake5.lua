@@ -47,6 +47,7 @@ project "Uge-Tests"
 		"%{wks.location}/%{IncludeDir.ENTT}",
 		"%{wks.location}/%{IncludeDir.FILEWATCH}",
 		"%{wks.location}/%{IncludeDir.IMGUIZMO}",
+		"%{wks.location}/%{IncludeDir.ASSIMP}",
 		"%{wks.location}/%{IncludeDir.JOLT}",
 		"%{wks.location}/%{IncludeDir.GOOGLETEST}",
 		"%{wks.location}/%{IncludeDir.GOOGLEMOCK}"
