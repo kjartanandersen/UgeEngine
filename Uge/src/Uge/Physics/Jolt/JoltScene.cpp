@@ -118,8 +118,8 @@ namespace Uge
          * @param settings Left unchanged.
          */
         void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2,
-            const JPH::ContactManifold& manifold,
-            JPH::ContactSettings& settings) override
+            [[maybe_unused]] const JPH::ContactManifold& manifold,
+            [[maybe_unused]] JPH::ContactSettings& settings) override
         {
             // Called per sub-shape pair. False means the bodies weren't touching before.
             if (m_physicsSystem.WereBodiesInContact(body1.GetID(), body2.GetID()))

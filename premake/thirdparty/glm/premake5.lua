@@ -1,7 +1,7 @@
 project "glm"
 	kind "StaticLib"
 	language "C++"
-	staticruntime "on"
+	staticruntime "off"
 	warnings "off"
 	cppdialect "C++20"
 
@@ -32,5 +32,9 @@ project "glm"
         symbols "on"
 
     filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
         runtime "Release"
         optimize "on"

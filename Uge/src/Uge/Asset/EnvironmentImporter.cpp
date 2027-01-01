@@ -6,7 +6,7 @@
 
 namespace Uge
 {
-	Ref<Environment> EnvironmentImporter::ImportEnvironment(AssetHandle handle, const AssetMetadata& metadata)
+	Ref<Environment> EnvironmentImporter::ImportEnvironment(AssetHandle /*handle*/, const AssetMetadata& metadata)
 	{
 		UG_PROFILE_FUNCTION();
 

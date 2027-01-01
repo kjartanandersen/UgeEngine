@@ -1,4 +1,4 @@
-﻿#include "ugpch.h"
+#include "ugpch.h"
 #include "Renderer3D.h"
 
 #include "VertexArray.h"
@@ -143,7 +143,7 @@ namespace Uge
 
 	}
 
-	void Renderer3D::BeginScene(const PerspectiveCamera& camera)
+	void Renderer3D::BeginScene(const PerspectiveCamera& /*camera*/)
 	{
 		UG_PROFILE_FUNCTION();
 

@@ -903,7 +903,7 @@ namespace Uge
 
 	}
 
-	void SceneSerializer::SerializeRuntime(const std::filesystem::path& filepath)
+	void SceneSerializer::SerializeRuntime(const std::filesystem::path& /*filepath*/)
 	{
 
 		// Not implemented
@@ -980,7 +980,7 @@ namespace Uge
 		return true;
 	}
 
-	bool SceneSerializer::DeSerializeRuntime(const std::filesystem::path& filepath)
+	bool SceneSerializer::DeSerializeRuntime(const std::filesystem::path& /*filepath*/)
 	{
 
 

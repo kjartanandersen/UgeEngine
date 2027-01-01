@@ -318,7 +318,7 @@ namespace Uge
     bool EditorAssetManager::SerializeAssetRegistry()
     {
         // RegistryWriteScope's destructor calls this, so nothing may escape. Converting a
-        // path that the system code page can't represent throws.
+        // path to a string throws if a name in it isn't valid Unicode.
         try
         {
             const std::filesystem::path path = Project::GetAssetRegistryPath();

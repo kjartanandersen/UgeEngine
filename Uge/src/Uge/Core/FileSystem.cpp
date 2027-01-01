@@ -54,13 +54,14 @@ namespace Uge
 		return true;
 	}
 
-	bool FileSystem::WriteTextFile(const std::filesystem::path& filepath, std::string_view contents, std::string* error)
+	static bool ReplaceFile(const std::filesystem::path& filepath, const void* data, size_t size,
+		std::ios::openmode mode, std::string* error)
 	{
 		std::filesystem::path tempPath = filepath;
 		tempPath += ".tmp";
 
-		std::ofstream out(tempPath);
-		out.write(contents.data(), (std::streamsize)contents.size());
+		std::ofstream out(tempPath, mode);
+		out.write((const char*)data, (std::streamsize)size);
 		out.close();
 
 		std::error_code ec;
@@ -87,6 +88,16 @@ namespace Uge
 		}
 
 		return true;
+	}
+
+	bool FileSystem::WriteTextFile(const std::filesystem::path& filepath, std::string_view contents, std::string* error)
+	{
+		return ReplaceFile(filepath, contents.data(), contents.size(), std::ios::out, error);
+	}
+
+	bool FileSystem::WriteBinaryFile(const std::filesystem::path& filepath, const void* data, size_t size, std::string* error)
+	{
+		return ReplaceFile(filepath, data, size, std::ios::out | std::ios::binary, error);
 	}
 
 }

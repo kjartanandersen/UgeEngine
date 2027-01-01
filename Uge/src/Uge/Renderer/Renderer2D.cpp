@@ -228,7 +228,7 @@ namespace Uge
 
 	}
 
-	void Renderer2D::BeginScene(const OrthographicCamera& camera)
+	void Renderer2D::BeginScene(const OrthographicCamera& /*camera*/)
 	{
 		UG_PROFILE_FUNCTION();
 

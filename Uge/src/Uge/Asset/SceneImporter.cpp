@@ -8,7 +8,7 @@
 
 namespace Uge
 {
-	Ref<Scene> SceneImporter::ImportScene(AssetHandle handle, const AssetMetadata& metadata)
+	Ref<Scene> SceneImporter::ImportScene(AssetHandle /*handle*/, const AssetMetadata& metadata)
 	{
 
 		UG_PROFILE_FUNCTION();

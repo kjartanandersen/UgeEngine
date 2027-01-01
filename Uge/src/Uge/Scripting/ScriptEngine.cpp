@@ -93,7 +93,7 @@ namespace Uge
 			ScopedBuffer fileData = FileSystem::ReadFileBinary(assemblyPath);
 
 			MonoImageOpenStatus status;
-			MonoImage* image = mono_image_open_from_data_full(fileData.As<char>(), fileData.Size(), 1, &status, 0);
+			MonoImage* image = mono_image_open_from_data_full(fileData.As<char>(), (uint32_t)fileData.Size(), 1, &status, 0);
 
 
 			if (status != MONO_IMAGE_OK)
@@ -489,7 +489,9 @@ namespace Uge
 	bool ScriptEngine::LoadAssembly(const std::filesystem::path& filePath)
 	{
 
-		s_data->AppDomain = mono_domain_create_appdomain("UgeScriptRuntime", nullptr);
+		// Mono takes the name as a char*.
+		char domainName[] = "UgeScriptRuntime";
+		s_data->AppDomain = mono_domain_create_appdomain(domainName, nullptr);
 		mono_domain_set(s_data->AppDomain, true);
 
 		s_data->CoreAssemblyFilePath = filePath;
@@ -710,8 +712,6 @@ namespace Uge
 				if (flags & MONO_FIELD_ATTR_PUBLIC)
 				{
 					MonoType* type = mono_field_get_type(field);
-					const char* typeName = mono_type_get_name(type);
-
 					ScriptFieldType fieldType = Utils::MonoTypeToScriptFieldType(type);
 
 					UG_CORE_TRACE("   {0} ({1}) is public", fieldName, Utils::ScriptFieldTypeToString(fieldType));

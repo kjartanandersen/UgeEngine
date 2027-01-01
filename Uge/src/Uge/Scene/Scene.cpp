@@ -263,12 +263,12 @@ namespace Uge
 		// doesn't count this entity.
 		AssetHandle mesh = entity.HasComponent<MeshComponent>()
 			? entity.GetComponent<MeshComponent>().Mesh
-			: 0;
+			: AssetHandle(0);
 
 
 		AssetHandle meshCollider = entity.HasComponent<MeshColliderComponent>()
 			? entity.GetComponent<MeshColliderComponent>().Mesh
-			: 0;
+			: AssetHandle(0);
 
 		// Read here because the IDComponent may go before the ScriptComponent.
 		if (m_isRunning)
@@ -414,7 +414,7 @@ namespace Uge
 		}
 		
 
-		OnRenderUpdateRuntime(ts);
+		OnRenderUpdateRuntime();
 
 	}
 
@@ -483,7 +483,7 @@ namespace Uge
 		// TODO: send m_contactEvents to the scripts.
 	}
 
-	void Scene::OnRenderUpdateRuntime(Timestep ts)
+	void Scene::OnRenderUpdateRuntime()
 	{
 
 
@@ -758,7 +758,7 @@ namespace Uge
 		}
 	}
 
-	void Scene::OnUpdateEditor(Timestep ts, EditorCamera& camera)
+	void Scene::OnUpdateEditor(Timestep /*ts*/, EditorCamera& camera)
 	{
 
 		// Draw Meshes
@@ -900,7 +900,7 @@ namespace Uge
 	}
 
 	template<typename T>
-	void Scene::OnComponentAdded(Entity entity, T& component)
+	void Scene::OnComponentAdded(Entity /*entity*/, T& /*component*/)
 	{
 
 		static_assert(DependentFalse<T>::value, "Unsupported component type");
@@ -908,17 +908,17 @@ namespace Uge
 	}
 
 	template<>
-	void Scene::OnComponentAdded<IDComponent>(Entity entity, IDComponent& component)
+	void Scene::OnComponentAdded<IDComponent>(Entity /*entity*/, IDComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<TransformComponent>(Entity entity, TransformComponent& component)
+	void Scene::OnComponentAdded<TransformComponent>(Entity /*entity*/, TransformComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<CameraComponent>(Entity entity, CameraComponent& component)
+	void Scene::OnComponentAdded<CameraComponent>(Entity /*entity*/, CameraComponent& component)
 	{
 
 		if (m_viewportWidth > 0 && m_viewportHeight > 0)
@@ -929,42 +929,42 @@ namespace Uge
 	}
 
 	template<>
-	void Scene::OnComponentAdded<SpriteRendererComponent>(Entity entity, SpriteRendererComponent& component)
+	void Scene::OnComponentAdded<SpriteRendererComponent>(Entity /*entity*/, SpriteRendererComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<MeshComponent>(Entity entity, MeshComponent& component)
+	void Scene::OnComponentAdded<MeshComponent>(Entity /*entity*/, MeshComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<TagComponent>(Entity entity, TagComponent& component)
+	void Scene::OnComponentAdded<TagComponent>(Entity /*entity*/, TagComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<NativeScriptComponent>(Entity entity, NativeScriptComponent& component)
+	void Scene::OnComponentAdded<NativeScriptComponent>(Entity /*entity*/, NativeScriptComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<ScriptComponent>(Entity entity, ScriptComponent& component)
+	void Scene::OnComponentAdded<ScriptComponent>(Entity /*entity*/, ScriptComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<TextComponent>(Entity entity, TextComponent& component)
+	void Scene::OnComponentAdded<TextComponent>(Entity /*entity*/, TextComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<SkyLightComponent>(Entity entity, SkyLightComponent& component)
+	void Scene::OnComponentAdded<SkyLightComponent>(Entity /*entity*/, SkyLightComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<DirectionalLightComponent>(Entity entity, DirectionalLightComponent& component)
+	void Scene::OnComponentAdded<DirectionalLightComponent>(Entity entity, DirectionalLightComponent& /*component*/)
 	{
 		// Untouched, the light would shine horizontally and seem to light nothing, so aim it
 		// down and to the side, like the sun. A rotation already set is kept.
@@ -976,27 +976,27 @@ namespace Uge
 	}
 
 	template<>
-	void Scene::OnComponentAdded<RigidbodyComponent>(Entity entity, RigidbodyComponent& component)
+	void Scene::OnComponentAdded<RigidbodyComponent>(Entity /*entity*/, RigidbodyComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<BoxColliderComponent>(Entity entity, BoxColliderComponent& component)
+	void Scene::OnComponentAdded<BoxColliderComponent>(Entity /*entity*/, BoxColliderComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<SphereColliderComponent>(Entity entity, SphereColliderComponent& component)
+	void Scene::OnComponentAdded<SphereColliderComponent>(Entity /*entity*/, SphereColliderComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<CapsuleColliderComponent>(Entity entity, CapsuleColliderComponent& component)
+	void Scene::OnComponentAdded<CapsuleColliderComponent>(Entity /*entity*/, CapsuleColliderComponent& /*component*/)
 	{
 	}
 
 	template<>
-	void Scene::OnComponentAdded<MeshColliderComponent>(Entity entity, MeshColliderComponent& component)
+	void Scene::OnComponentAdded<MeshColliderComponent>(Entity /*entity*/, MeshColliderComponent& /*component*/)
 	{
 	}
 

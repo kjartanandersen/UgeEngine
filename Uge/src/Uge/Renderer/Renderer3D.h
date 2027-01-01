@@ -30,7 +30,7 @@ namespace Uge
 
 		/**
 		 * @brief Binds the shader. The camera isn't uploaded.
-		 * @param camera The camera.
+		 * @param camera Unused.
 		 */
 		static void BeginScene(const PerspectiveCamera& camera);
 		/** @brief Does nothing. */

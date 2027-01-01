@@ -14,11 +14,16 @@ project "Uge-Editor"
 	}
 
 	UseUgeManifest()
+	UseUgeWarnings()
 
 	includedirs
 	{
+		"%{wks.location}/Uge/src"
+	}
+
+	externalincludedirs
+	{
 		"%{wks.location}/Uge/thirdparty/spdlog/include",
-		"%{wks.location}/Uge/src",
 		"%{wks.location}/%{IncludeDir.IMGUI}",
 		"%{wks.location}/%{IncludeDir.GLM}",
 		"%{wks.location}/%{IncludeDir.ENTT}",
@@ -30,6 +35,9 @@ project "Uge-Editor"
 	{
 		"Uge"
 	}
+
+	-- In Dist it fills the shader cache, which the editor can't do itself there.
+	dependson "Uge-ShaderCompiler"
 	
 	buildoptions {"/utf-8"}
 	

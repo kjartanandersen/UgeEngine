@@ -134,7 +134,7 @@ namespace Uge
 		dispatcher.Dispatch<MouseScrolledEvent>(UG_BIND_EVENT_FN(EditorCamera::OnMouseScroll));
 	}
 
-	bool EditorCamera::OnMouseScroll(MouseScrolledEvent& e)
+	bool EditorCamera::OnMouseScroll(MouseScrolledEvent& /*e*/)
 	{
 		// float delta = e.GetYOffset() * 0.1f;
 		// MouseZoom(delta);

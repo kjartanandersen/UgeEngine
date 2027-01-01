@@ -1,4 +1,4 @@
-﻿#include "EditorLayer.h"
+#include "EditorLayer.h"
 
 #include "Uge/Scripting/ScriptEngine.h"
 #include "Uge/Renderer/Font.h"

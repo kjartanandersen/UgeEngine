@@ -13,14 +13,11 @@ import procVulkan
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
 if not procVulkan.CheckVulkanSDK():
-    if procVulkan.VULKAN_SDK is None:
+    if procVulkan.InstalledVersion() is None:
         # Dependencies.lua takes shaderc and SPIRV-Cross from the SDK.
         print("The Vulkan SDK is required. Install it, then re-run this script.")
         sys.exit(1)
     print("Continuing with the Vulkan SDK that is installed.")
-
-# if (not procVulkan.CheckVulkanSDKDebugLibs()):
-#     print("Vulkan SDK debug libs not found.")
 
 print("Running premake...")
 # os.path.join, as Windows can't start a program from a relative path with forward slashes.

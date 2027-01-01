@@ -27,7 +27,7 @@
  * The platform window translates OS callbacks into Uge::Event subclasses. The
  * application hands each event to the layer stack from top to bottom; a layer uses
  * Uge::EventDispatcher to match the event type it cares about and sets
- * Uge::Event::Handled to stop propagation.
+ * Uge::Event::m_handled to stop propagation.
  *
  * Events are grouped by Uge::EventCategory so a layer can filter broadly (for example,
  * "all input events") without testing each concrete type.
@@ -44,9 +44,10 @@
  *
  * @warning The three draw paths do **not** share state. Each maintains its own shaders,
  * uniform buffers and batching, and each needs its own begin/end pair:
- * - Uge::Renderer2D — batched sprites, circles, lines and MSDF text; writes a per-vertex
+ * - Uge::Renderer2D — batched sprites, lines and MSDF text; writes a per-vertex
  *   entity ID used for mouse picking in the editor.
- * - Uge::Renderer3D — standalone textured-cube primitives.
+ * - Uge::Renderer3D — textured cubes. It doesn't draw at the moment: the body of its Init()
+ *   is commented out.
  * - Uge::Model — the mesh path used for imported 3D models, with its own
  *   Uge::Model::BeginScene and Uge::Model::EndScene.
  */

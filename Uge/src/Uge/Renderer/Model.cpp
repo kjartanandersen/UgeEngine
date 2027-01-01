@@ -4,6 +4,7 @@
 #include "Uge/Asset/AssetManager.h"
 #include "Uge/Physics/Physics.h"
 #include "Uge/Renderer/Material.h"
+#include "Uge/Renderer/MeshGeometry.h"
 #include "Uge/Renderer/RenderCommand.h"
 
 #include <algorithm>
@@ -112,13 +113,14 @@ namespace Uge
 
 	Model::SceneData Model::s_sceneData;
 
-	Model::Model(const aiScene& scene, const std::string& path, const MeshAssetMetadata& metadata)
+	Model::Model(const aiScene& scene, const std::string& path, const MeshAssetMetadata& metadata,
+		float smoothingAngle)
 		: m_path(path), m_meshMetadata(metadata)
 	{
 		m_directory = std::filesystem::path(path).parent_path().string();
 
 		SetName(scene.mName.C_Str());
-		ProcessNode(scene.mRootNode, &scene, aiMatrix4x4t<float>());
+		ProcessNode(scene.mRootNode, &scene, aiMatrix4x4t<float>(), smoothingAngle);
 	}
 
 	void Model::Shutdown()
@@ -407,29 +409,27 @@ namespace Uge
 		return shape;
 	}
 
-	void Model::ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform)
+	void Model::ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform,
+		float smoothingAngle)
 	{
 		aiMatrix4x4t<float> nodeTransform = parentTransform * node->mTransformation;
 
 		for (uint32_t i = 0; i < node->mNumMeshes; i++)
 		{
 			aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
-			m_meshes.emplace_back(ProcessMesh(mesh, scene, nodeTransform));
+			m_meshes.emplace_back(ProcessMesh(mesh, nodeTransform, smoothingAngle));
 		}
 
 		for (uint32_t i = 0; i < node->mNumChildren; i++)
 		{
-			ProcessNode(node->mChildren[i], scene, nodeTransform);
+			ProcessNode(node->mChildren[i], scene, nodeTransform, smoothingAngle);
 		}
 	}
 
-	Mesh Model::ProcessMesh(aiMesh* mesh, const aiScene* scene, const aiMatrix4x4t<float>& transform)
+	Mesh Model::ProcessMesh(aiMesh* mesh, const aiMatrix4x4t<float>& transform, float smoothingAngle)
 	{
 		std::vector<MeshVertex> vertices;
 		std::vector<uint32_t> indices;
-
-		const glm::mat4 meshTransform = AssimpToGlm(transform);
-		const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(meshTransform)));
 
 		AssetHandle materialHandle = 0;
 		if (mesh->mMaterialIndex < m_meshMetadata.MaterialHandles.size())
@@ -443,17 +443,11 @@ namespace Uge
 		{
 			MeshVertex vertex{};
 
-			glm::vec4 transformedPosition = meshTransform * glm::vec4(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z, 1.0f);
-			vertex.Position = glm::vec3(transformedPosition);
+			vertex.Position = { mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z };
 
 			if (mesh->HasNormals())
 			{
-				glm::vec3 transformedNormal = normalMatrix * glm::vec3(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z);
-				vertex.Normal = glm::normalize(transformedNormal);
-			}
-			else
-			{
-				vertex.Normal = { 0.0f, 0.0f, 1.0f };
+				vertex.Normal = { mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z };
 			}
 
 			if (mesh->mTextureCoords[0])
@@ -476,6 +470,12 @@ namespace Uge
 			{
 				indices.emplace_back(face.mIndices[j]);
 			}
+		}
+
+		MeshGeometry::Transform(vertices, indices, AssimpToGlm(transform));
+		if (!mesh->HasNormals())
+		{
+			MeshGeometry::GenerateNormals(vertices, indices, smoothingAngle);
 		}
 
 		Mesh retMesh = Mesh(vertices, indices, materialHandle, mesh->mName.C_Str());

@@ -105,7 +105,7 @@ namespace Uge
 
 		/**
 		 * @brief Renders the scene from the editor camera.
-		 * @param ts Frame time.
+		 * @param ts Unused.
 		 * @param camera The editor camera.
 		 */
 		void OnUpdateEditor(Timestep ts, EditorCamera& camera);
@@ -192,14 +192,14 @@ namespace Uge
 		 * @param entity The entity.
 		 * @param component The component.
 		 *
-		 * Specialized for each component type in `Scene.cpp`; a missing specialization fails
-		 * to link.
+		 * Specialized for each component type in `Scene.cpp`. Without a specialization, a type in
+		 * Uge::AllComponents fails to compile there, and any other type fails to link.
 		 */
 		template<typename T>
 		void OnComponentAdded(Entity entity, T& component);
 
 
-		void OnRenderUpdateRuntime(Timestep ts);
+		void OnRenderUpdateRuntime();
 
 		void CreatePhysicsBody(Entity entity);
 

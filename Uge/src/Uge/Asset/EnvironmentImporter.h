@@ -25,7 +25,7 @@ namespace Uge
 	public:
 		/**
 		 * @brief Imports an environment.
-		 * @param handle Handle to give the environment.
+		 * @param handle Unused.
 		 * @param metadata Its registry entry.
 		 * @return The environment, or null on failure.
 		 */

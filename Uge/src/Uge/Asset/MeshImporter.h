@@ -53,9 +53,16 @@ namespace Uge
 		 */
 		static std::vector<std::filesystem::path> SplitGltfScenes(const std::filesystem::path& modelPath);
 
-	private:
+	protected:
+		/**
+		 * @brief Creates a material for each of the scene's, and registers their textures.
+		 * @param modelPath The file the scene was read from.
+		 * @param scene The scene.
+		 * @return The handles of the materials and textures.
+		 */
 		static MeshAssetMetadata ImportMaterialData(const std::filesystem::path& modelPath, const aiScene* scene);
 
+	private:
 		// Reads the alpha mode and cutoff. Without a glTF alpha mode, an opacity below 1
 		// means blending.
 		static void ImportAlphaMode(aiMaterial* material, MaterialProperties& properties);

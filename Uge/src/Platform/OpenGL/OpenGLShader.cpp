@@ -1,14 +1,13 @@
 #include <ugpch.h>
 #include "OpenGLShader.h"
 
-#include <filesystem>
-#include <fstream>
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>
 
-#include <shaderc/shaderc.hpp>
-#include <spirv_cross/spirv_cross.hpp>
-#include <spirv_cross/spirv_glsl.hpp>
+// Dist doesn't link it.
+#ifndef UG_DIST
+	#include <spirv_cross/spirv_cross.hpp>
+#endif
 
 #include "Uge/Core/Timer.h"
 
@@ -16,31 +15,15 @@ namespace Uge
 {
 	namespace Utils
 	{
-		static GLenum ShaderTypeFromString(const std::string& type)
-		{
-			if (type == "vertex")
-			{
-				return GL_VERTEX_SHADER;
-			}
-
-			if (type == "fragment" || type == "pixel")
-			{
-				return GL_FRAGMENT_SHADER;
-			}
-
-			UG_CORE_ASSERT(false, "Unknown shader type!");
-			return 0;
-		}
-
-		static shaderc_shader_kind GLShaderStageToShaderC(GLenum stage)
+		static GLenum ShaderStageToGL(ShaderStage stage)
 		{
 			switch (stage)
 			{
-				case GL_VERTEX_SHADER:   return shaderc_glsl_vertex_shader;
-				case GL_FRAGMENT_SHADER: return shaderc_glsl_fragment_shader;
+				case ShaderStage::Vertex:   return GL_VERTEX_SHADER;
+				case ShaderStage::Fragment: return GL_FRAGMENT_SHADER;
 			}
 			UG_CORE_ASSERT(false);
-			return (shaderc_shader_kind)0;
+			return GL_VERTEX_SHADER;
 		}
 
 		static const char* GLShaderStageToString(GLenum stage)
@@ -54,90 +37,43 @@ namespace Uge
 			return nullptr;
 		}
 
-		static const char* GetCacheDirectory()
-		{
-			// TODO: make sure the assets directory is valid
-			return "assets/cache/shader/opengl";
-		}
-
-		static void CreateCacheDirectoryIfNeeded()
-		{
-			std::string cacheDirectory = GetCacheDirectory();
-			if (!std::filesystem::exists(cacheDirectory))
-			{
-				std::filesystem::create_directories(cacheDirectory);
-			}
-		}
-
-		// v3 files hold GLSL text; v2 held SPIR-V, so the names differ.
-		static const char* GLShaderStageCachedOpenGLFileExtension(uint32_t stage)
-		{
-			switch (stage)
-			{
-				case GL_VERTEX_SHADER:    return ".v3.cached_opengl.vert";
-				case GL_FRAGMENT_SHADER:  return ".v3.cached_opengl.frag";
-			}
-			UG_CORE_ASSERT(false);
-			return "";
-		}
-
-		static const char* GLShaderStageCachedVulkanFileExtension(uint32_t stage)
-		{
-			switch (stage)
-			{
-				case GL_VERTEX_SHADER:    return ".v2.cached_vulkan.vert";
-				case GL_FRAGMENT_SHADER:  return ".v2.cached_vulkan.frag";
-			}
-			UG_CORE_ASSERT(false);
-			return "";
-		}
-
-		static bool IsCacheFileValid(const std::filesystem::path& shaderFilePath, const std::filesystem::path& cachePath)
-		{
-			if (shaderFilePath.empty() || cachePath.empty())
-			{
-				return false;
-			}
-
-			std::error_code ec;
-			if (!std::filesystem::exists(shaderFilePath, ec) || !std::filesystem::exists(cachePath, ec))
-			{
-				return false;
-			}
-
-			const auto cacheTime = std::filesystem::last_write_time(cachePath, ec);
-			if (ec)
-			{
-				return false;
-			}
-
-			const auto shaderTime = std::filesystem::last_write_time(shaderFilePath, ec);
-			if (ec)
-			{
-				return false;
-			}
-
-			return cacheTime >= shaderTime;
-		}
-
 	}
 
+#ifndef UG_DIST
+	// Logs a stage's uniform buffers.
+	static void Reflect(const std::string& name, GLenum stage, const std::vector<uint32_t>& spirv)
+	{
+		spirv_cross::Compiler compiler(spirv);
+		spirv_cross::ShaderResources resources = compiler.get_shader_resources();
+
+		UG_CORE_TRACE("OpenGLShader::Reflect - {0} {1}", Utils::GLShaderStageToString(stage), name);
+		UG_CORE_TRACE("    {0} uniform buffers", resources.uniform_buffers.size());
+		UG_CORE_TRACE("    {0} resources", resources.sampled_images.size());
+
+		UG_CORE_TRACE("Uniform buffers:");
+		for (const auto& resource : resources.uniform_buffers)
+		{
+			const auto& bufferType = compiler.get_type(resource.base_type_id);
+			size_t bufferSize = compiler.get_declared_struct_size(bufferType);
+			uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding);
+			size_t memberCount = bufferType.member_types.size();
+
+			UG_CORE_TRACE("  {0}", resource.name);
+			UG_CORE_TRACE("    Size = {0}", bufferSize);
+			UG_CORE_TRACE("    Binding = {0}", binding);
+			UG_CORE_TRACE("    Members = {0}", memberCount);
+		}
+	}
+#endif
+
 	OpenGLShader::OpenGLShader(const std::string& filePath)
-		: m_filePath(filePath)
 	{
 		UG_PROFILE_FUNCTION();
 
-		Utils::CreateCacheDirectoryIfNeeded();
-
-		std::string source = ReadFile(filePath);
-		auto shaderSources = PreProcess(source);
-		
 		{
 			Timer timer;
-			CompileOrGetVulkanBinaries(shaderSources);
-			CompileOrGetOpenGLSource();
-			CreateProgram();
-			UG_CORE_WARN("Shader creation took {0} ms", timer.ElapsedMillis());
+			Build(filePath, OpenGLShaderCompiler::ReadStages(filePath), OpenGLShaderCompiler::GetCacheDirectory());
+			UG_CORE_TRACE("Shader creation took {0} ms", timer.ElapsedMillis());
 		}
 
 		// The name is the file stem: Texture for assets/shaders/Texture.glsl.
@@ -155,14 +91,8 @@ namespace Uge
 	{
 		UG_PROFILE_FUNCTION();
 
-		std::unordered_map<GLenum, std::string> sources;
-		sources[GL_VERTEX_SHADER] = vertexSource;
-		sources[GL_FRAGMENT_SHADER] = fragmentSource;
-		
-		CompileOrGetVulkanBinaries(sources);
-		CompileOrGetOpenGLSource();
-		CreateProgram();
-		
+		// Only shaders with a file are cached.
+		Build(name, { { ShaderStage::Vertex, vertexSource }, { ShaderStage::Fragment, fragmentSource } }, {});
 
 	}
 
@@ -174,176 +104,29 @@ namespace Uge
 
 	}
 
-	std::string OpenGLShader::ReadFile(const std::string& filePath)
+	void OpenGLShader::Build(const std::string& name, const std::map<ShaderStage, std::string>& stages,
+		const std::filesystem::path& cacheDirectory)
 	{
 		UG_PROFILE_FUNCTION();
 
-		std::string result;
-		std::ifstream in(filePath, std::ios::in | std::ios::binary);
-
-		if (in)
+		std::unordered_map<GLenum, std::string> openGLSources;
+		for (auto&& [stage, source] : stages)
 		{
-
-			in.seekg(0, std::ios::end);
-			result.resize(in.tellg());
-			in.seekg(0, std::ios::beg);
-			in.read(&result[0], result.size());
-			in.close();
-
-
-		}
-		else
-		{
-			UG_CORE_ERROR("Could not open file: {0}", filePath);
-		}
-
-		return result;
-	}
-
-	std::unordered_map<GLenum, std::string> OpenGLShader::PreProcess(const std::string& source)
-	{
-		UG_PROFILE_FUNCTION();
-
-		std::unordered_map<GLenum, std::string> shaderSources;
-
-		const char* typeToken = "#type";
-		size_t typeTokenLength = strlen(typeToken);
-		size_t pos = source.find(typeToken, 0);
-		while (pos != std::string::npos)
-		{
-
-			size_t eol = source.find_first_of("\r\n", pos);
-			UG_CORE_ASSERT(eol != std::string::npos, "Syntax Error!");
-			size_t begin = pos + typeTokenLength + 1;
-			std::string type = source.substr(begin, eol - begin);
-			UG_CORE_ASSERT(Utils::ShaderTypeFromString(type), "Invalid shader type specification!");
-
-			size_t nextLinePos = source.find_first_not_of("\r\n", eol);
-			pos = source.find(typeToken, nextLinePos);
-
-			shaderSources[Utils::ShaderTypeFromString(type)] = source.substr(nextLinePos, 
-				pos - (nextLinePos == std::string::npos ? source.size() - 1 : nextLinePos));
-
-
-		}
-		return shaderSources;
-
-	}
-
-	void OpenGLShader::CompileOrGetVulkanBinaries(const std::unordered_map<GLenum, std::string>& shaderSources)
-	{
-		UG_PROFILE_FUNCTION();
-
-		shaderc::Compiler compiler;
-		shaderc::CompileOptions options;
-		// Vulkan 1.0 and SPIR-V 1.0, which SPIRV-Cross translates reliably, discard included.
-		options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_0);
-		options.SetTargetSpirv(shaderc_spirv_version_1_0);
-		const bool optimize = true;
-		if (optimize)
-		{
-			options.SetOptimizationLevel(shaderc_optimization_level_performance);
-		}
-
-		std::filesystem::path cacheDirectory = Utils::GetCacheDirectory();
-
-		auto& shaderData = m_vulkanSPIRV;
-		shaderData.clear();
-
-		for (auto&& [stage, source] : shaderSources)
-		{
-			std::filesystem::path shaderFilePath = m_filePath;
-			std::filesystem::path cachedPath = cacheDirectory / (shaderFilePath.filename().string() + Utils::GLShaderStageCachedVulkanFileExtension(stage));
-
-			std::ifstream in(cachedPath, std::ios::in | std::ios::binary);
-			if (in.is_open() && Utils::IsCacheFileValid(shaderFilePath, cachedPath))
+			std::optional<CompiledShaderStage> compiled = OpenGLShaderCompiler::Compile(name, stage, source, cacheDirectory);
+			if (compiled)
 			{
-				in.seekg(0, std::ios::end);
-				auto size = in.tellg();
-				in.seekg(0, std::ios::beg);
-
-				auto& data = shaderData[stage];
-				data.resize(size / sizeof(uint32_t));
-				in.read((char*)data.data(), size);
-			}
-			else
-			{
-				shaderc::SpvCompilationResult module = compiler.CompileGlslToSpv(source, Utils::GLShaderStageToShaderC(stage), m_filePath.c_str(), options);
-				if (module.GetCompilationStatus() != shaderc_compilation_status_success)
-				{
-					UG_CORE_ERROR(module.GetErrorMessage());
-					UG_CORE_ASSERT(false);
-				}
-
-				shaderData[stage] = std::vector<uint32_t>(module.cbegin(), module.cend());
-
-				std::ofstream out(cachedPath, std::ios::out | std::ios::binary);
-				if (out.is_open())
-				{
-					auto& data = shaderData[stage];
-					out.write((char*)data.data(), data.size() * sizeof(uint32_t));
-					out.flush();
-					out.close();
-				}
+#ifndef UG_DIST
+				Reflect(name, Utils::ShaderStageToGL(stage), compiled->SPIRV);
+#endif
+				openGLSources[Utils::ShaderStageToGL(stage)] = std::move(compiled->GLSL);
 			}
 		}
 
-		for (auto&& [stage, data] : shaderData)
+		// The compiler logged why there are no stages, or why one is missing. Without a program,
+		// binding the shader binds nothing.
+		if (!stages.empty() && openGLSources.size() == stages.size())
 		{
-			Reflect(stage, data);
-		}
-
-	}
-
-	void OpenGLShader::CompileOrGetOpenGLSource()
-	{
-		std::filesystem::path cacheDirectory = Utils::GetCacheDirectory();
-
-		m_openGLSourceCode.clear();
-		for (auto&& [stage, spirv] : m_vulkanSPIRV)
-		{
-			std::filesystem::path shaderFilePath = m_filePath;
-			std::filesystem::path cachedPath = cacheDirectory / (shaderFilePath.filename().string() + Utils::GLShaderStageCachedOpenGLFileExtension(stage));
-
-			std::ifstream in(cachedPath, std::ios::in | std::ios::binary);
-			if (in.is_open() && Utils::IsCacheFileValid(shaderFilePath, cachedPath))
-			{
-				in.seekg(0, std::ios::end);
-				auto size = in.tellg();
-				in.seekg(0, std::ios::beg);
-
-				std::string& source = m_openGLSourceCode[stage];
-				source.resize(static_cast<size_t>(size));
-				in.read(source.data(), size);
-			}
-			else
-			{
-				try
-				{
-					spirv_cross::CompilerGLSL glslCompiler(spirv);
-					spirv_cross::CompilerGLSL::Options glslOptions = glslCompiler.get_common_options();
-					glslOptions.version = 450;
-					glslOptions.es = false;
-					glslCompiler.set_common_options(glslOptions);
-
-					m_openGLSourceCode[stage] = glslCompiler.compile();
-				}
-				catch (const spirv_cross::CompilerError& e)
-				{
-					UG_CORE_ERROR("SPIRV-Cross failed to compile {0} ({1}): {2}", m_filePath, Utils::GLShaderStageToString(stage), e.what());
-					UG_CORE_ASSERT(false, "SPIRV-Cross shader compilation failed");
-				}
-
-				const std::string& source = m_openGLSourceCode[stage];
-
-				std::ofstream out(cachedPath, std::ios::out | std::ios::binary);
-				if (out.is_open())
-				{
-					out.write(source.data(), static_cast<std::streamsize>(source.size()));
-					out.flush();
-					out.close();
-				}
-			}
+			CreateProgram(name, openGLSources);
 		}
 	}
 
@@ -380,12 +163,12 @@ namespace Uge
 		}
 	}
 
-	void OpenGLShader::CreateProgram()
+	void OpenGLShader::CreateProgram(const std::string& name, const std::unordered_map<GLenum, std::string>& openGLSources)
 	{
 		GLuint program = glCreateProgram();
 
 		std::vector<GLuint> shaderIDs;
-		for (auto&& [stage, source] : m_openGLSourceCode)
+		for (auto&& [stage, source] : openGLSources)
 		{
 			// GLSL rather than SPIR-V: Intel's GL_ARB_gl_spirv rejects valid modules with an
 			// empty log.
@@ -401,7 +184,7 @@ namespace Uge
 			if (isCompiled == GL_FALSE)
 			{
 				UG_CORE_ERROR("Shader compilation failed ({0}, {1}):\n{2}",
-					m_filePath, Utils::GLShaderStageToString(stage), GetShaderInfoLog(shaderID));
+					name, Utils::GLShaderStageToString(stage), GetShaderInfoLog(shaderID));
 			}
 
 			glAttachShader(program, shaderID);
@@ -413,7 +196,7 @@ namespace Uge
 		glGetProgramiv(program, GL_LINK_STATUS, &isLinked);
 		if (isLinked == GL_FALSE)
 		{
-			UG_CORE_ERROR("Shader linking failed ({0}):\n{1}", m_filePath, GetProgramInfoLog(program));
+			UG_CORE_ERROR("Shader linking failed ({0}):\n{1}", name, GetProgramInfoLog(program));
 
 			glDeleteProgram(program);
 
@@ -422,8 +205,6 @@ namespace Uge
 				glDeleteShader(id);
 			}
 
-			// No program, so binding the shader binds nothing.
-			m_rendererID = 0;
 			return;
 		}
 
@@ -435,32 +216,6 @@ namespace Uge
 
 		m_rendererID = program;
 	}
-
-	void OpenGLShader::Reflect(GLenum stage, const std::vector<uint32_t>& shaderData)
-	{
-		spirv_cross::Compiler compiler(shaderData);
-		spirv_cross::ShaderResources resources = compiler.get_shader_resources();
-
-		UG_CORE_TRACE("OpenGLShader::Reflect - {0} {1}", Utils::GLShaderStageToString(stage), m_filePath);
-		UG_CORE_TRACE("    {0} uniform buffers", resources.uniform_buffers.size());
-		UG_CORE_TRACE("    {0} resources", resources.sampled_images.size());
-
-		UG_CORE_TRACE("Uniform buffers:");
-		for (const auto& resource : resources.uniform_buffers)
-		{
-			const auto& bufferType = compiler.get_type(resource.base_type_id);
-			uint32_t bufferSize = compiler.get_declared_struct_size(bufferType);
-			uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding);
-			int memberCount = bufferType.member_types.size();
-
-			UG_CORE_TRACE("  {0}", resource.name);
-			UG_CORE_TRACE("    Size = {0}", bufferSize);
-			UG_CORE_TRACE("    Binding = {0}", binding);
-			UG_CORE_TRACE("    Members = {0}", memberCount);
-		}
-	}
-
-	
 
 	void OpenGLShader::Bind() const
 	{

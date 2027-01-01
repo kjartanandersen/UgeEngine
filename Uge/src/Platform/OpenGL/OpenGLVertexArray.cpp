@@ -25,7 +25,8 @@ namespace Uge
 
 		}
 
-
+		UG_CORE_ASSERT(false, "Unknown ShaderDataType!");
+		return 0;
 	}
 
 
@@ -67,9 +68,6 @@ namespace Uge
 
 		vertexBuffer->Bind();
 
-
-		uint32_t index = 0;
-
 		const auto& layout = vertexBuffer->GetLayout();
 
 		for (const auto& element : layout)
@@ -89,7 +87,7 @@ namespace Uge
 						ShaderDataTypeToOpenGLBaseType(element.type),
 						element.normalized ? GL_TRUE : GL_FALSE,
 						layout.GetStride(),
-						(const void*)element.offset);
+						(const void*)(uintptr_t)element.offset);
 					m_VertexBufferIndex++;
 					break;
 				}
@@ -104,7 +102,7 @@ namespace Uge
 						element.GetComponentCount(),
 						ShaderDataTypeToOpenGLBaseType(element.type),
 						layout.GetStride(),
-						(const void*)element.offset);
+						(const void*)(uintptr_t)element.offset);
 					m_VertexBufferIndex++;
 					break;
 
@@ -113,8 +111,8 @@ namespace Uge
 				case Uge::ShaderDataType::Mat3x3:
 				case Uge::ShaderDataType::Mat4x4:
 				{
-					uint8_t count = element.GetComponentCount();
-					for (uint8_t i = 0; i < count; i++)
+					uint32_t count = element.GetComponentCount();
+					for (uint32_t i = 0; i < count; i++)
 					{
 						glEnableVertexAttribArray(m_VertexBufferIndex);
 						glVertexAttribPointer(m_VertexBufferIndex,

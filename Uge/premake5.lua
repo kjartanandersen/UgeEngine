@@ -10,6 +10,8 @@ project "Uge"
 	pchheader "ugpch.h"
 	pchsource "src/ugpch.cpp"
 
+	UseUgeWarnings()
+
 	files 
 	{
 		"src/**.h",
@@ -32,8 +34,12 @@ project "Uge"
 
 	includedirs
 	{
+		"../%{prj.name}/src"
+	}
+
+	externalincludedirs
+	{
 		"../%{prj.name}/thirdparty/spdlog/include",
-		"../%{prj.name}/src",
 		"../%{IncludeDir.GLFW}",
 		"../%{IncludeDir.GLAD}",
 		"../%{IncludeDir.IMGUI}",
@@ -77,7 +83,11 @@ project "Uge"
 	
 	filter "files:thirdparty/ImGuizmo/**.cpp"
 		enablepch "off"
-	
+
+	-- UseUgeWarnings() is for our own code.
+	filter "files:thirdparty/**.cpp"
+		warnings "Off"
+
 
 	filter "system:windows"
 		systemversion "latest"
@@ -138,11 +148,10 @@ project "Uge"
 		runtime "Release"
 		optimize "on"
 
+		-- No shaderc or SPIRV-Cross: Dist only reads the shader cache, which Uge-ShaderCompiler
+		-- fills.
 		links
 		{
-			"%{Library.ShaderC_Release}",
-			"%{Library.SPIRV_Cross_Release}",
-			"%{Library.SPIRV_Cross_GLSL_Release}",
 			"%{Library.MONO_Release}"
 		}
 

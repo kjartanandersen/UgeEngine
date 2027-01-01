@@ -46,7 +46,7 @@ namespace Uge
 		 * @brief Called every frame in play mode.
 		 * @param ts Frame time.
 		 */
-		virtual void OnUpdate(Timestep ts) {}
+		virtual void OnUpdate([[maybe_unused]] Timestep ts) {}
 
 
 	private:

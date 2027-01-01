@@ -49,6 +49,12 @@ namespace Uge
 			return extension;
 		}
 
+		static bool IsGltf(const std::filesystem::path& path)
+		{
+			const std::string extension = LowercaseExtension(path);
+			return extension == ".glb" || extension == ".gltf";
+		}
+
 		// Reads a glTF file's JSON and, for .glb, its binary chunk.
 		static bool ReadGltfContents(const std::filesystem::path& path, GltfContents& contents)
 		{
@@ -205,8 +211,12 @@ namespace Uge
 
 		assetManager->SetMeshMetadata(handle, meshMetadata);
 
+		// glTF defines a mesh without normals as flat shaded. The other formats don't say, so
+		// there curved surfaces are smooth and the edges of a box stay sharp.
+		const float smoothingAngle = IsGltf(modelPath) ? 0.0f : 60.0f;
+
 		// Built from the scene read above; the importer owns it until this function returns.
-		auto model = CreateRef<Model>(*scene, modelPath.string(), meshMetadata);
+		auto model = CreateRef<Model>(*scene, modelPath.string(), meshMetadata, smoothingAngle);
 		model->m_handle = handle;
 		return model;
 	}
@@ -215,9 +225,10 @@ namespace Uge
 	{
 		UG_PROFILE_FUNCTION();
 
-		const std::string extension = LowercaseExtension(modelPath);
-		if (extension != ".glb" && extension != ".gltf")
+		if (!IsGltf(modelPath))
 			return {};
+
+		const std::string extension = LowercaseExtension(modelPath);
 
 		GltfContents contents;
 		if (!ReadGltfContents(modelPath, contents))
@@ -324,6 +335,7 @@ namespace Uge
 					case MeshTextureType::Normal:    material->SetNormalMap(textureRef.Texture); break;
 					case MeshTextureType::Roughness: material->SetRoughnessMap(textureRef.Texture); break;
 					case MeshTextureType::Metallic:  material->SetMetallicMap(textureRef.Texture); break;
+					case MeshTextureType::AmbientOcclusion: material->SetAmbientOcclusionMap(textureRef.Texture); break;
 					case MeshTextureType::Emissive:  material->SetEmissiveMap(textureRef.Texture); break;
 					default: break;
 					}
@@ -341,6 +353,11 @@ namespace Uge
 			assignTextures(aiTextureType_DIFFUSE_ROUGHNESS, MeshTextureType::Roughness);
 			assignTextures(aiTextureType_METALNESS, MeshTextureType::Metallic);
 			assignTextures(aiTextureType_EMISSIVE, MeshTextureType::Emissive);
+
+			// assimp gives glTF's occlusion texture as the light map. In a Collada file the
+			// light map is the ambient colour, so other formats only use the occlusion type.
+			assignTextures(IsGltf(modelPath) ? aiTextureType_LIGHTMAP : aiTextureType_AMBIENT_OCCLUSION,
+				MeshTextureType::AmbientOcclusion);
 
 			MaterialProperties properties;
 
@@ -452,8 +469,18 @@ namespace Uge
 		for (uint32_t i = 0; i < material->GetTextureCount(textureType); i++)
 		{
 			aiString assimpPath;
-			if (material->GetTexture(textureType, i, &assimpPath) != AI_SUCCESS)
+			unsigned int uvSet = 0;
+			if (material->GetTexture(textureType, i, &assimpPath, nullptr, &uvSet) != AI_SUCCESS)
 				continue;
+
+			// MeshVertex only has the first UV set, and an occlusion map made for another one
+			// would darken the wrong places.
+			if (meshTextureType == MeshTextureType::AmbientOcclusion && uvSet != 0)
+			{
+				UG_CORE_WARN("Ambient occlusion map '{0}' of '{1}' isn't used: it needs UV set {2}, and only the first is imported",
+					assimpPath.C_Str(), modelPath.filename().string(), uvSet);
+				continue;
+			}
 
 			std::filesystem::path texturePath = assimpPath.C_Str();
 

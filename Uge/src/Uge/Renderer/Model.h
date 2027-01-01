@@ -57,8 +57,10 @@ namespace Uge
 		 * @param scene The scene; it must have a root node. Only read during the call.
 		 * @param path The file the scene was read from.
 		 * @param metadata The material handles, indexed by assimp's material index.
+		 * @param smoothingAngle For meshes without normals; see MeshGeometry::GenerateNormals().
 		 */
-		Model(const aiScene& scene, const std::string& path, const MeshAssetMetadata& metadata);
+		Model(const aiScene& scene, const std::string& path, const MeshAssetMetadata& metadata,
+			float smoothingAngle);
 
 		/**
 		 * @brief Releases the pass's shaders, buffers and environment. The next BeginScene()
@@ -169,8 +171,9 @@ namespace Uge
 		Ref<PhysicsMeshShape> GetCollisionShape(bool convex) const;
 
 	private:
-		void ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform);
-		Mesh ProcessMesh(aiMesh* mesh, const aiScene* scene, const aiMatrix4x4t<float>& transform);
+		void ProcessNode(aiNode* node, const aiScene* scene, const aiMatrix4x4t<float>& parentTransform,
+			float smoothingAngle);
+		Mesh ProcessMesh(aiMesh* mesh, const aiMatrix4x4t<float>& transform, float smoothingAngle);
 		std::vector<Ref<Texture2D>> LoadMaterialTextures(aiMaterial* material, const aiScene* scene, int textureType, const std::string& typeName);
 
 		static void EnsureSceneResources();

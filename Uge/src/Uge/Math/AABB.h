@@ -71,7 +71,7 @@ namespace Uge::Math
 		 * @param matrix The transform.
 		 * @return The new box. An empty box is returned unchanged.
 		 */
-		AABB AABB::Transform(const glm::mat4& matrix) const
+		AABB Transform(const glm::mat4& matrix) const
 		{
 			if (!IsValid())
 			{

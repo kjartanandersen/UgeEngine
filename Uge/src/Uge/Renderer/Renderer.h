@@ -39,7 +39,7 @@ namespace Uge
 
 		/**
 		 * @brief Does nothing; the camera isn't stored.
-		 * @param camera The camera.
+		 * @param camera Unused.
 		 */
 		static void BeginScene(Camera& camera);
 		/** @brief Does nothing. */
